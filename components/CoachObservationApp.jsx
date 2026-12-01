@@ -1584,9 +1584,42 @@ function emptyIdp() {
   };
 }
 
+function idpHasCandidate(idp) {
+  const c = idp && idp.candidate;
+  return !!(c && (c.strengths || c.performanceGap || c.goalsPlan));
+}
+
 function idpHasContent(idp) {
   if (!idp) return false;
-  return !!(idp.strengths || idp.performanceGap || idp.goalsPlan || idp.fileText);
+  return !!(idp.strengths || idp.performanceGap || idp.goalsPlan || idp.fileText || idpHasCandidate(idp));
+}
+
+// The performance-gap text used to suggest topics: the tutors' version plus what the coach wrote themselves.
+function idpGapText(idp) {
+  return [idp && idp.performanceGap, idp && idp.candidate && idp.candidate.performanceGap].filter(Boolean).join("\n");
+}
+
+// Calls the server routes that make, check and turn off a coach's IDP link.
+async function idpLinkApi(body) {
+  const r = await fetch("/api/idp-link", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "Request failed");
+  return j;
+}
+
+// What the coach wrote themselves through their IDP link, shown next to the tutors' IDP.
+function CoachOwnAnswers({ idp }) {
+  if (!idpHasCandidate(idp)) return null;
+  const c = idp.candidate;
+  const when = c.submittedAt ? new Date(c.submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+  return (
+    <div className="rounded-md border border-emerald-200 bg-emerald-50 p-2 mt-1.5 space-y-1">
+      <p className="text-xs font-semibold text-emerald-800">Coach's own answers{when ? " · " + when : ""}</p>
+      {c.strengths && <p className="text-xs text-slate-600 whitespace-pre-wrap"><strong className="underline">Strengths:</strong> {c.strengths}</p>}
+      {c.performanceGap && <p className="text-xs text-slate-600 whitespace-pre-wrap"><strong className="underline">Performance Gap:</strong> {c.performanceGap}</p>}
+      {c.goalsPlan && <p className="text-xs text-slate-600 whitespace-pre-wrap"><strong className="underline">Goals/Plan:</strong> {c.goalsPlan}</p>}
+    </div>
+  );
 }
 
 // Best-effort heuristic for pre-filling the IDP fields from an uploaded
@@ -2330,6 +2363,37 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
   const [expandedLogisticsSections, setExpandedLogisticsSections] = useState(() => new Set());
 
   useEffect(() => { loadAll(); }, []);
+
+  // Coaches can fill in their own IDP through a private link. Their answers are kept on the server
+  // and merged into the coach records here, so they only ever change through this app's own saves.
+  const coachesRef = useRef(coaches);
+  coachesRef.current = coaches;
+  async function refreshIdpSubmissions() {
+    try {
+      const { submissions } = await idpLinkApi({ action: "submissions" });
+      if (!submissions || !submissions.length) return;
+      const changed = [];
+      const next = coachesRef.current.map(c => {
+        const s = submissions.find(x => x.coachId === c.id);
+        if (!s) return c;
+        const have = c.idp && c.idp.candidate && c.idp.candidate.submittedAt;
+        if (have && have >= s.submittedAt) return c;
+        const nc = { ...c, idp: { ...emptyIdp(), ...(c.idp || {}), candidate: { ...s.submission, submittedAt: s.submittedAt } } };
+        changed.push(nc);
+        return nc;
+      });
+      if (!changed.length) return;
+      setCoaches(next);
+      await Promise.all(changed.map(c => writeRecordSb("coaches", c)));
+    } catch (e) { /* the link table may not exist yet; nothing to merge */ }
+  }
+  useEffect(() => {
+    if (loading) return;
+    refreshIdpSubmissions();
+    const onFocus = () => refreshIdpSubmissions();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [loading]);
 
   async function loadAll() {
     setLoading(true);
@@ -4047,6 +4111,10 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
   }
 
   const [idpEditingId, setIdpEditingId] = useState(null);
+  const [idpLink, setIdpLink] = useState(null);
+  const [idpLinkBusy, setIdpLinkBusy] = useState(false);
+  const [idpLinkError, setIdpLinkError] = useState("");
+  const [idpLinkCopied, setIdpLinkCopied] = useState(false);
   const [idpForm, setIdpForm] = useState(emptyIdp());
   const [idpParsing, setIdpParsing] = useState(false);
   const [idpError, setIdpError] = useState("");
@@ -4145,6 +4213,45 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
     setIdpEditingId(coach.id);
     setIdpForm(coach.idp ? { ...emptyIdp(), ...coach.idp } : emptyIdp());
     setIdpError("");
+    setIdpLink(null); setIdpLinkError(""); setIdpLinkCopied(false);
+    idpLinkApi({ action: "status", coachId: coach.id }).then(setIdpLink, () => setIdpLink({ active: false, unavailable: true }));
+  }
+
+  async function makeIdpLink(coach) {
+    setIdpLinkBusy(true); setIdpLinkError("");
+    try {
+      setIdpLink(await idpLinkApi({ action: "create", coachId: coach.id, coachName: coach.name, club: coach.club || "", level: coach.level || "", who: (ACTIVITY_WHO && ACTIVITY_WHO.who) || "" }));
+    } catch (e) { setIdpLinkError(e.message || "Could not make the link."); }
+    setIdpLinkBusy(false);
+  }
+
+  async function stopIdpLink(coach) {
+    setIdpLinkBusy(true); setIdpLinkError("");
+    try { await idpLinkApi({ action: "revoke", coachId: coach.id }); setIdpLink({ active: false }); }
+    catch (e) { setIdpLinkError(e.message || "Could not turn the link off."); }
+    setIdpLinkBusy(false);
+  }
+
+  async function copyIdpLink(url) {
+    try { await navigator.clipboard.writeText(url); setIdpLinkCopied(true); setTimeout(() => setIdpLinkCopied(false), 2500); }
+    catch (e) { window.prompt("Copy this link:", url); }
+  }
+
+  // Puts the coach's own answers into the IDP fields above without losing anything already written there.
+  function useCoachAnswers(coach) {
+    const cand = (coach.idp && coach.idp.candidate) || {};
+    setIdpForm(prev => {
+      const next = { ...prev };
+      ["strengths", "performanceGap", "goalsPlan"].forEach(k => {
+        const v = (cand[k] || "").trim();
+        if (!v) return;
+        const have = (next[k] || "").trim();
+        if (!have) next[k] = v;
+        else if (!have.includes(v)) next[k] = have + "\n" + v;
+      });
+      ["yearsCoaching", "qualifications", "mentor"].forEach(k => { if (!(next[k] || "").trim() && (cand[k] || "").trim()) next[k] = cand[k]; });
+      return next;
+    });
   }
 
   function closeIdpEditor() {
@@ -4202,7 +4309,7 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
 
   function saveIdp() {
     saveCoaches(coaches.map(c => c.id === idpEditingId
-      ? { ...c, idp: { ...idpForm, updatedAt: new Date().toISOString() } }
+      ? { ...c, idp: { ...idpForm, candidate: c.idp && c.idp.candidate, updatedAt: new Date().toISOString() } }
       : c));
     closeIdpEditor();
   }
@@ -4240,6 +4347,10 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
           <p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.performanceGap) || "—"}</p>
           <h3 style="margin-bottom:4px; text-decoration:underline;">Goals / Plan</h3>
           <p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.goalsPlan) || "—"}</p>
+          ${idpHasCandidate(idp) ? `<h3 style="margin-bottom:4px; text-decoration:underline;">Coach's Own Answers${idp.candidate.submittedAt ? " (" + new Date(idp.candidate.submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) + ")" : ""}</h3>
+          <p style="font-size:13px; margin:0 0 4px 0;"><strong>Strengths:</strong></p><p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.candidate.strengths) || "—"}</p>
+          <p style="font-size:13px; margin:0 0 4px 0;"><strong>Performance Gap:</strong></p><p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.candidate.performanceGap) || "—"}</p>
+          <p style="font-size:13px; margin:0 0 4px 0;"><strong>Goals / Plan:</strong></p><p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.candidate.goalsPlan) || "—"}</p>` : ""}
           ${stripAssessmentRubric(idp.fileText, coach.name) ? `<h3 style="margin-bottom:4px; text-decoration:underline;">Uploaded Document Notes</h3>${idpNotesHtml(idp.fileText, esc, coach.name)}` : ""}
           <script>window.onload = function(){ window.print(); };</script>
         </body>
@@ -4604,6 +4715,9 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
                             {idpHasContent(c.idp) && (
                               <span className="inline-block mt-1 text-xs font-medium bg-sky-50 text-sky-700 px-2 py-0.5 rounded-full">IDP on file</span>
                             )}
+                            {idpHasCandidate(c.idp) && (
+                              <span className="inline-block mt-1 ml-1 text-xs font-medium bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full">Coach filled in IDP</span>
+                            )}
                             {(c.memberFederations || []).length > 0 && (
                               <div className="flex gap-1 flex-wrap mt-1.5">
                                 {c.memberFederations.map(key => {
@@ -4703,6 +4817,33 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
                             {idpError && <p className="text-xs text-red-600 mt-1">{idpError}</p>}
                             {idpForm.fileText && (
                               <p className="text-xs text-slate-500 mt-1">Extracted text will show alongside this coach's IDP when starting a new observation. Copy the relevant part into Goals/Plan above if you want it to auto-link.</p>
+                            )}
+                          </div>
+                          <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+                            <p className="text-xs font-semibold text-slate-800">Share with the coach</p>
+                            <p className="text-xs text-slate-500">Send the coach a private link so they can fill in their own Strengths, Performance Gap and Goals/Plan. What they write shows up here and in their observations.</p>
+                            {!idpLink && <p className="text-xs text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3 h-3 animate-spin" /> Checking…</p>}
+                            {idpLink && idpLink.unavailable && <p className="text-xs text-amber-700">IDP links are not set up yet. Run the IDP links migration in Supabase first.</p>}
+                            {idpLink && !idpLink.unavailable && idpLink.active && (
+                              <div className="space-y-1.5">
+                                <div className="flex gap-2">
+                                  <input readOnly value={idpLink.url} onFocus={e => e.target.select()} className="flex-1 min-w-0 text-xs border border-slate-300 rounded-md px-2 py-1.5 bg-slate-50" />
+                                  <button onClick={() => copyIdpLink(idpLink.url)} className="text-xs font-semibold bg-slate-900 text-white px-3 py-1.5 rounded-md">{idpLinkCopied ? "Copied" : "Copy link"}</button>
+                                </div>
+                                <p className="text-xs text-slate-500">
+                                  {idpLink.submittedAt ? "Coach filled it in on " + new Date(idpLink.submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) + ". " : "Not filled in yet. "}
+                                  Link works until {new Date(idpLink.expiresAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.
+                                </p>
+                                <button onClick={() => stopIdpLink(c)} disabled={idpLinkBusy} className="text-xs font-medium text-red-600 hover:underline">Turn link off</button>
+                              </div>
+                            )}
+                            {idpLink && !idpLink.unavailable && !idpLink.active && (
+                              <button onClick={() => makeIdpLink(c)} disabled={idpLinkBusy} className="text-xs font-semibold bg-sky-700 text-white px-3 py-1.5 rounded-md disabled:opacity-60">{idpLinkBusy ? "Making link…" : "Create link for the coach"}</button>
+                            )}
+                            {idpLinkError && <p className="text-xs text-red-600">{idpLinkError}</p>}
+                            <CoachOwnAnswers idp={c.idp} />
+                            {idpHasCandidate(c.idp) && (
+                              <button onClick={() => useCoachAnswers(c)} className="text-xs font-semibold text-emerald-700 border border-emerald-300 px-2.5 py-1 rounded-md hover:bg-emerald-50">Copy their answers into the fields above</button>
                             )}
                           </div>
                           <div className="flex gap-2">
@@ -9356,6 +9497,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
             {selectedCoach.idp.strengths && <p className="text-xs text-slate-600 whitespace-pre-wrap mb-1"><strong className="underline">Strengths:</strong> {selectedCoach.idp.strengths}</p>}
             {selectedCoach.idp.performanceGap && <p className="text-xs text-slate-600 whitespace-pre-wrap mb-1"><strong className="underline">Performance Gap:</strong> {selectedCoach.idp.performanceGap}</p>}
             {selectedCoach.idp.goalsPlan && <p className="text-xs text-slate-600 whitespace-pre-wrap"><strong className="underline">Goals/Plan:</strong> {selectedCoach.idp.goalsPlan}</p>}
+            <CoachOwnAnswers idp={selectedCoach.idp} />
           </div>
         )}
 
@@ -9492,7 +9634,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                       <label className="flex items-center justify-between gap-2 text-sm text-slate-700 cursor-pointer">
                         <span className="flex items-center gap-1.5 flex-wrap">
                           <ItemObsLink observations={observations} record={form} label={topic} text={newLabelDisplay(form, topic, (selectedCoach?.topics || []).slice(0, 4))} onViewReport={onViewReport} onEditDraft={onEditDraft} />
-                          {isTopicSuggestedByGap(topic, selectedCoach?.idp?.performanceGap) && (
+                          {isTopicSuggestedByGap(topic, idpGapText(selectedCoach?.idp)) && (
                             <span className="text-[10px] font-semibold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded-full">Suggested focus</span>
                           )}
                         </span>
@@ -10314,7 +10456,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                             const cardCoach = coaches.find(c => c.id === t.coachId);
                             const { done, total } = courseworkProgress(t, cardCoach?.topics);
                             const items = total > 0 ? courseworkItems(t, cardCoach?.topics, t.team) : [];
-                            const suggestedTopics = (cardCoach?.topics || []).filter(top => isTopicSuggestedByGap(top, cardCoach?.idp?.performanceGap));
+                            const suggestedTopics = (cardCoach?.topics || []).filter(top => isTopicSuggestedByGap(top, idpGapText(cardCoach?.idp)));
                             const unfinishedLabels = items.filter(i => !i.done).map(i => i.label);
                             const hasNotYetCompetent = hasUnresolvedNyc(t, items);
                             const attendanceComplete = t.attendancePercent >= 100 && total > 0;
@@ -10361,6 +10503,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                                         {cardCoach.idp.strengths && <p className="text-xs text-slate-600 whitespace-pre-wrap"><strong className="underline">Strengths:</strong> {cardCoach.idp.strengths}</p>}
                                         {cardCoach.idp.performanceGap && <p className="text-xs text-slate-600 whitespace-pre-wrap"><strong className="underline">Performance Gap:</strong> {cardCoach.idp.performanceGap}</p>}
                                         {cardCoach.idp.goalsPlan && <p className="text-xs text-slate-600 whitespace-pre-wrap"><strong className="underline">Goals/Plan:</strong> {cardCoach.idp.goalsPlan}</p>}
+                                        <CoachOwnAnswers idp={cardCoach.idp} />
                                         {stripAssessmentRubric(cardCoach.idp.fileText, cardCoach.name) && <div className="text-xs text-slate-500 mt-1 pt-1 border-t border-sky-100"><strong className="underline">Uploaded Document Notes:</strong><IdpNotes text={cardCoach.idp.fileText} coachName={cardCoach.name} /></div>}
                                       </div>
                                     )}
@@ -11499,7 +11642,7 @@ function NewObservation({ coaches, courses, educators, saveCoaches, saveEducator
   function saveIdpFromObservation() {
     if (!selectedCoach) return;
     saveCoaches(coaches.map(c => c.id === selectedCoach.id
-      ? { ...c, idp: { ...idpForm, updatedAt: new Date().toISOString() } }
+      ? { ...c, idp: { ...idpForm, candidate: c.idp && c.idp.candidate, updatedAt: new Date().toISOString() } }
       : c));
     closeIdpEditor();
   }
