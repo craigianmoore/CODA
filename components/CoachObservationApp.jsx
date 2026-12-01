@@ -10669,6 +10669,24 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                                                   </div>
                                                 ));
                                               })()}
+                                              {(isBDiploma(t.courseTitle) || isADiploma(t.courseTitle)) && (() => {
+                                                // Ticks itself once the coach submits their IDP link. Shown for information only:
+                                                // it is not part of the done/total count, so completion status is unchanged.
+                                                const idpDone = idpHasCandidate(cardCoach?.idp);
+                                                const sub = cardCoach?.idp?.candidate?.submittedAt;
+                                                return (
+                                                  <div className="space-y-1 border-t border-slate-100 pt-2">
+                                                    <p className="text-[9px] font-bold uppercase tracking-wide text-slate-500">Development Plan</p>
+                                                    <div className="flex items-center justify-between gap-2 text-xs">
+                                                      <span className={`flex items-center gap-1.5 ${idpDone ? "text-slate-700" : "text-slate-500"}`}>
+                                                        {idpDone ? <Check className="w-3 h-3 text-emerald-600 shrink-0" /> : <span className="w-3 h-3 rounded-full border border-slate-300 inline-block shrink-0" />}
+                                                        IDP completed
+                                                      </span>
+                                                      {idpDone && sub && <span className="text-slate-500 shrink-0">{new Date(sub).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>}
+                                                    </div>
+                                                  </div>
+                                                );
+                                              })()}
                                             </div>
                                             {(() => {
                                               const cn = (t.courseNumber || "").trim();
