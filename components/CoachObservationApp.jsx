@@ -1578,10 +1578,50 @@ function emptyIdp() {
     strengths: "",
     performanceGap: "",
     goalsPlan: "",
+    cetNotes: { strengths: "", performanceGap: "", goalsPlan: "" },
     fileName: "",
     fileText: "",
     updatedAt: "",
   };
+}
+
+// Tutor (CET) notes written against each IDP section, kept apart from the coach's own answers.
+function idpHasCetNotes(idp) {
+  const n = idp && idp.cetNotes;
+  return !!(n && (n.strengths || n.performanceGap || n.goalsPlan));
+}
+
+function CetIdpNotes({ idp }) {
+  if (!idpHasCetNotes(idp)) return null;
+  const n = idp.cetNotes;
+  return (
+    <div className="rounded-md border border-amber-200 bg-amber-50 p-2 mt-1.5 space-y-1">
+      <p className="text-xs font-semibold text-amber-800">CET notes</p>
+      {n.strengths && <p className="text-xs text-slate-600 whitespace-pre-wrap"><strong className="underline">Strengths:</strong> {n.strengths}</p>}
+      {n.performanceGap && <p className="text-xs text-slate-600 whitespace-pre-wrap"><strong className="underline">Performance Gap:</strong> {n.performanceGap}</p>}
+      {n.goalsPlan && <p className="text-xs text-slate-600 whitespace-pre-wrap"><strong className="underline">Action plan:</strong> {n.goalsPlan}</p>}
+    </div>
+  );
+}
+
+// Note boxes for the IDP editors (one per section, action plan first).
+function CetIdpNoteFields({ form, setNote }) {
+  const n = form.cetNotes || {};
+  const box = (key, label, rows) => (
+    <div key={key}>
+      <label className="text-xs font-medium text-amber-800 mb-1 block">{label}</label>
+      <VoiceTextarea value={n[key] || ""} onChange={e => setNote(key, e.target.value)} rows={rows}
+        className="w-full border border-amber-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
+    </div>
+  );
+  return (
+    <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-2.5 space-y-2">
+      <p className="text-xs font-semibold text-amber-900">CET notes <span className="font-normal text-amber-800">(your own notes; the coach never sees these)</span></p>
+      {box("goalsPlan", "Notes on the action plan (Goals / Plan)", 3)}
+      {box("performanceGap", "Notes on the performance gap", 2)}
+      {box("strengths", "Notes on strengths", 2)}
+    </div>
+  );
 }
 
 function idpHasCandidate(idp) {
@@ -1591,7 +1631,7 @@ function idpHasCandidate(idp) {
 
 function idpHasContent(idp) {
   if (!idp) return false;
-  return !!(idp.strengths || idp.performanceGap || idp.goalsPlan || idp.fileText || idpHasCandidate(idp));
+  return !!(idp.strengths || idp.performanceGap || idp.goalsPlan || idp.fileText || idpHasCandidate(idp) || idpHasCetNotes(idp));
 }
 
 // The performance-gap text used to suggest topics: the tutors' version plus what the coach wrote themselves.
@@ -4263,6 +4303,9 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
   function setIdpField(key, val) {
     setIdpForm(prev => ({ ...prev, [key]: val }));
   }
+  function setIdpNote(key, val) {
+    setIdpForm(prev => ({ ...prev, cetNotes: { ...(prev.cetNotes || {}), [key]: val } }));
+  }
 
   function handleIdpFile(e) {
     const file = e.target.files?.[0];
@@ -4351,6 +4394,10 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
           <p style="font-size:13px; margin:0 0 4px 0;"><strong>Strengths:</strong></p><p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.candidate.strengths) || "—"}</p>
           <p style="font-size:13px; margin:0 0 4px 0;"><strong>Performance Gap:</strong></p><p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.candidate.performanceGap) || "—"}</p>
           <p style="font-size:13px; margin:0 0 4px 0;"><strong>Goals / Plan:</strong></p><p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.candidate.goalsPlan) || "—"}</p>` : ""}
+          ${idpHasCetNotes(idp) ? `<h3 style="margin-bottom:4px; text-decoration:underline;">CET Notes</h3>
+          ${idp.cetNotes.goalsPlan ? `<p style="font-size:13px; margin:0 0 4px 0;"><strong>Action plan:</strong></p><p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.cetNotes.goalsPlan)}</p>` : ""}
+          ${idp.cetNotes.performanceGap ? `<p style="font-size:13px; margin:0 0 4px 0;"><strong>Performance Gap:</strong></p><p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.cetNotes.performanceGap)}</p>` : ""}
+          ${idp.cetNotes.strengths ? `<p style="font-size:13px; margin:0 0 4px 0;"><strong>Strengths:</strong></p><p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.cetNotes.strengths)}</p>` : ""}` : ""}
           ${stripAssessmentRubric(idp.fileText, coach.name) ? `<h3 style="margin-bottom:4px; text-decoration:underline;">Uploaded Document Notes</h3>${idpNotesHtml(idp.fileText, esc, coach.name)}` : ""}
           <script>window.onload = function(){ window.print(); };</script>
         </body>
@@ -4801,6 +4848,7 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
                             <textarea value={idpForm.goalsPlan} onChange={e => setIdpField("goalsPlan", e.target.value)} rows={3}
                               className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
                           </div>
+                          <CetIdpNoteFields form={idpForm} setNote={setIdpNote} />
                           <div>
                             <label className="text-xs font-medium text-sky-800 mb-1 block">Upload IDP document (.docx or .pdf, optional)</label>
                             {idpForm.fileName ? (
@@ -9498,6 +9546,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
             {selectedCoach.idp.performanceGap && <p className="text-xs text-slate-600 whitespace-pre-wrap mb-1"><strong className="underline">Performance Gap:</strong> {selectedCoach.idp.performanceGap}</p>}
             {selectedCoach.idp.goalsPlan && <p className="text-xs text-slate-600 whitespace-pre-wrap"><strong className="underline">Goals/Plan:</strong> {selectedCoach.idp.goalsPlan}</p>}
             <CoachOwnAnswers idp={selectedCoach.idp} />
+            <CetIdpNotes idp={selectedCoach.idp} />
           </div>
         )}
 
@@ -10504,6 +10553,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                                         {cardCoach.idp.performanceGap && <p className="text-xs text-slate-600 whitespace-pre-wrap"><strong className="underline">Performance Gap:</strong> {cardCoach.idp.performanceGap}</p>}
                                         {cardCoach.idp.goalsPlan && <p className="text-xs text-slate-600 whitespace-pre-wrap"><strong className="underline">Goals/Plan:</strong> {cardCoach.idp.goalsPlan}</p>}
                                         <CoachOwnAnswers idp={cardCoach.idp} />
+                                        <CetIdpNotes idp={cardCoach.idp} />
                                         {stripAssessmentRubric(cardCoach.idp.fileText, cardCoach.name) && <div className="text-xs text-slate-500 mt-1 pt-1 border-t border-sky-100"><strong className="underline">Uploaded Document Notes:</strong><IdpNotes text={cardCoach.idp.fileText} coachName={cardCoach.name} /></div>}
                                       </div>
                                     )}
@@ -10669,8 +10719,8 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                                                   </div>
                                                 ));
                                               })()}
-                                              {(isBDiploma(t.courseTitle) || isADiploma(t.courseTitle)) && (() => {
-                                                // Ticks itself once the coach submits their IDP link. Shown for information only:
+                                              {isBDiploma(t.courseTitle) && (() => {
+                                                // B Diploma only for now. Ticks itself once the coach submits their IDP link. Shown for information only:
                                                 // it is not part of the done/total count, so completion status is unchanged.
                                                 const idpDone = idpHasCandidate(cardCoach?.idp);
                                                 const sub = cardCoach?.idp?.candidate?.submittedAt;
@@ -11613,6 +11663,9 @@ function NewObservation({ coaches, courses, educators, saveCoaches, saveEducator
   function setIdpField(key, val) {
     setIdpForm(prev => ({ ...prev, [key]: val }));
   }
+  function setIdpNote(key, val) {
+    setIdpForm(prev => ({ ...prev, cetNotes: { ...(prev.cetNotes || {}), [key]: val } }));
+  }
 
   function handleIdpFile(e) {
     const file = e.target.files?.[0];
@@ -12449,6 +12502,7 @@ function NewObservation({ coaches, courses, educators, saveCoaches, saveEducator
                   {!selectedCoach.idp.goalsPlan && !selectedCoach.idp.performanceGap && !selectedCoach.idp.strengths && stripAssessmentRubric(selectedCoach.idp.fileText, selectedCoach.name) && (
                     <div className="text-xs text-slate-600"><IdpNotes text={selectedCoach.idp.fileText} limit={300} coachName={selectedCoach.name} /></div>
                   )}
+                  <CetIdpNotes idp={selectedCoach.idp} />
                   {selectedCoach.idp.goalsPlan && (
                     <p className="text-xs text-sky-600 mt-1.5 italic">Goals/Plan auto-fills the field below whenever it's empty.</p>
                   )}
@@ -12480,6 +12534,7 @@ function NewObservation({ coaches, courses, educators, saveCoaches, saveEducator
                     <textarea value={idpForm.goalsPlan} onChange={e => setIdpField("goalsPlan", e.target.value)} rows={3}
                       className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
                   </div>
+                  <CetIdpNoteFields form={idpForm} setNote={setIdpNote} />
                   <div>
                     <label className="text-xs font-medium text-sky-800 mb-1 block">Upload IDP document (.docx or .pdf, optional)</label>
                     {idpForm.fileName ? (
