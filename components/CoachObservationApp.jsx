@@ -4046,6 +4046,7 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
   const [parsing, setParsing] = useState(false);
   const [includeDuplicates, setIncludeDuplicates] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [courseFilter, setCourseFilter] = useState("");
   const [mfFilter, setMfFilter] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [editingCoachMfId, setEditingCoachMfId] = useState(null);
@@ -4707,6 +4708,18 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
               <input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search by first or last name..."
                 className="w-full border border-slate-300 rounded-lg pl-9 pr-3 py-2.5 text-sm" />
             </div>
+            <select value={courseFilter} onChange={e => setCourseFilter(e.target.value)} className="border border-slate-300 rounded-lg px-3 py-2.5 text-sm bg-white max-w-[16rem]">
+              <option value="">All courses</option>
+              {(() => {
+                const seen = new Map();
+                (completedTasks || []).forEach(t => {
+                  const key = cnKey(t.courseNumber);
+                  if (!key || seen.has(key)) return;
+                  seen.set(key, [t.courseNumber, t.courseTitle].filter(Boolean).join(" — "));
+                });
+                return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1])).map(([k, label]) => <option key={k} value={k}>{label}</option>);
+              })()}
+            </select>
             <select value={mfFilter} onChange={e => setMfFilter(e.target.value)} className="border border-slate-300 rounded-lg px-3 py-2.5 text-sm bg-white">
               <option value="">All Member Federations</option>
               <option value="__none__">No MF selected</option>
@@ -4718,9 +4731,10 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
             const filtered = [...coaches]
               .sort((a, b) => a.name.localeCompare(b.name))
               .filter(c => !q || c.name.toLowerCase().split(/\s+/).some(part => part.includes(q)))
-              .filter(c => !mfFilter || (mfFilter === "__none__" ? (c.memberFederations || []).length === 0 : (c.memberFederations || []).includes(mfFilter)));
+              .filter(c => !mfFilter || (mfFilter === "__none__" ? (c.memberFederations || []).length === 0 : (c.memberFederations || []).includes(mfFilter)))
+              .filter(c => !courseFilter || (completedTasks || []).some(t => t.coachId === c.id && cnKey(t.courseNumber) === courseFilter));
             if (filtered.length === 0) {
-              return <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-500 text-sm">{q || mfFilter ? "No coaches match these filters." : "No coaches added yet."}</div>;
+              return <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-500 text-sm">{q || mfFilter || courseFilter ? "No coaches match these filters." : "No coaches added yet."}</div>;
             }
             const visibleSelectedCount = filtered.filter(c => selectedCoachIds.has(c.id)).length;
             return (
