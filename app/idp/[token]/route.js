@@ -11,6 +11,13 @@ const HEAD = {
   "X-Content-Type-Options": "nosniff",
   "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 };
+// Browsers send "Origin: null" on a form POST when the page's Referrer-Policy is no-referrer, so
+// sameOrigin() alone refuses the coach's own form. Fetch Metadata tells us it really was this site.
+function postAllowed(request) {
+  const site = request.headers.get("sec-fetch-site");
+  if (site) return site === "same-origin";
+  return sameOrigin(request);
+}
 const gone = () => new Response(renderIdpUnavailable(), { status: 404, headers: HEAD });
 
 export async function GET(request, { params }) {
@@ -24,7 +31,7 @@ export async function GET(request, { params }) {
 
 export async function POST(request, { params }) {
   const { token } = await params;
-  if (!sameOrigin(request)) return new Response("Cross-origin request refused.", { status: 403 });
+  if (!postAllowed(request)) return new Response("Cross-origin request refused.", { status: 403 });
   let input = {};
   try {
     const fd = await request.formData();
