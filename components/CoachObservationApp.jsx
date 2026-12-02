@@ -2420,6 +2420,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
         if (have && have >= s.submittedAt) return c;
         const nc = { ...c, idp: { ...emptyIdp(), ...(c.idp || {}), candidate: { ...s.submission, submittedAt: s.submittedAt } } };
         changed.push(nc);
+        reportActivity(have ? "Coach updated their IDP" : "Coach submitted their IDP", c.name || c.id);
         return nc;
       });
       if (!changed.length) return;
@@ -4251,6 +4252,9 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
   }
 
   function openIdpEditor(coach) {
+    // Opening the IDP counts as seeing the coach's latest submission, so the "New" badge clears.
+    const sub = coach.idp && coach.idp.candidate && coach.idp.candidate.submittedAt;
+    if (sub && coach.idpSeenAt !== sub) saveCoaches(coaches.map(c => c.id === coach.id ? { ...c, idpSeenAt: sub } : c));
     setIdpEditingId(coach.id);
     setIdpForm(coach.idp ? { ...emptyIdp(), ...coach.idp } : emptyIdp());
     setIdpError("");
@@ -4794,6 +4798,9 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
                           <button onClick={() => idpEditingId === c.id ? closeIdpEditor() : openIdpEditor(c)}
                             className="flex items-center gap-1 text-xs font-semibold text-sky-700 border border-sky-200 px-2 py-1 rounded-md hover:bg-sky-50">
                             <FileText className="w-3.5 h-3.5" /> IDP
+                            {c.idp && c.idp.candidate && c.idp.candidate.submittedAt && c.idpSeenAt !== c.idp.candidate.submittedAt && (
+                              <span className="text-[10px] font-bold bg-emerald-600 text-white px-1.5 py-0.5 rounded-full">{c.idpSeenAt ? "Updated" : "New"}</span>
+                            )}
                           </button>
                           {idpHasContent(c.idp) && (
                             <button onClick={() => handleDownloadIdpPdf(c)}
