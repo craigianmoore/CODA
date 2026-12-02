@@ -433,6 +433,37 @@ const GRIP_ITEMS = [
   { key: "input", label: "Input", hint: "Options, research or outside perspective brought in", img: "/images/grip-input.png" },
   { key: "plan", label: "Plan", hint: "Clear, agreed next steps", img: "/images/grip-plan.png" },
 ];
+// Suggested action-plan rows, drawn from the ratings and notes the assessor has entered.
+// "na" = Needs attention, "dev" = Developing.
+const GRIP_ACTIONS = {
+  goals: { na: "Start each coaching conversation by agreeing the goal with the coach, and name it out loud before moving on.", dev: "Check the goal is clear and agreed at the start, and return to it at the end.", support: "GRIP guide; mentor observes an opening" },
+  reflect: { na: "Ask the coach to reflect on their own practice first (what went well, what they'd change) before giving feedback.", dev: "Use more open questions so the coach does more of the reflecting.", support: "Open-questions practice with a peer" },
+  input: { na: "After the coach has reflected, bring in options or an outside perspective (research, examples) and check it fits their context.", dev: "Offer two options rather than one, and ask which fits the coach's context.", support: "Collect a few go-to examples and resources" },
+  plan: { na: "Finish every conversation with clear, agreed next steps: who does what, and by when.", dev: "Confirm the agreed steps and a follow-up date before closing.", support: "Use a simple next-steps template" },
+};
+function suggestActionRows(f) {
+  const out = [];
+  const lvl = (r) => r === "Needs attention" ? "na" : r === "Developing" ? "dev" : "";
+  const rank = (r) => r === "Needs attention" ? 0 : 1;
+  for (const i of GRIP_ITEMS) {
+    const g = (f.grip || {})[i.key] || {};
+    const l = lvl(g.rating);
+    if (!l) continue;
+    out.push({ rank: rank(g.rating), rating: g.rating, evidence: (g.note || "").trim(), focus: "GRIP: " + i.label, action: GRIP_ACTIONS[i.key][l], support: GRIP_ACTIONS[i.key].support });
+  }
+  const soc = f.sochangeit || {};
+  if (lvl(soc.rating)) out.push({ rank: rank(soc.rating), rating: soc.rating, evidence: (soc.notes || "").trim(), focus: "SO CHANGE IT", action: "When a practice isn't working, change one SO CHANGE IT element at a time and talk through the effect with the coach.", support: "SO CHANGE IT prompt card" });
+  if (["C", "B", "A"].includes(courseLevelFor(f.courseTitle))) {
+    for (const i of CP_ITEMS) {
+      const c = (f.coachingProcess || {})[i.key] || {};
+      if (!lvl(c.rating)) continue;
+      out.push({ rank: rank(c.rating), rating: c.rating, evidence: (c.evidence || "").trim(), focus: i.label, action: i.key === "process" ? "Walk the coach through the Coaching Process stages (Enter, Enhance/Educate, Ensure) and make each one visible in the session." : "Check each session against the 5 R's (Relevance, Realism, Repetition, Rewards, Reflection) when planning.", support: "Session plan review with a mentor" });
+    }
+  }
+  const ebi = ((f.feedback || {}).ebi || "").trim();
+  if (ebi) out.push({ rank: 2, rating: "", evidence: "", focus: "From EBI", action: ebi.length > 200 ? ebi.slice(0, 197).trimEnd() + "…" : ebi, support: "" });
+  return out.sort((a, b) => a.rank - b.rank);
+}
 const CP_ITEMS = [
   { key: "process", label: "Coaching Process", hint: "Presenting: Engage, Explain, Exit · Coaching: Enter, Enhance/Educate, Ensure" },
   { key: "fiveRs", label: "Session Design (5 R's)", hint: "Content: Relevance, Realism, Repetition, Rewards, Reflection · Organisation" },
@@ -7720,6 +7751,9 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
   const courseLevel = courseLevelFor(form.courseTitle);
   const isDiplomaLevel = ["C", "B", "A"].includes(courseLevel);
 
+  function addSuggestedRows(rows) {
+    setForm(prev => ({ ...prev, actionPlan: [...prev.actionPlan, ...rows.map(r => ({ focus: r.focus, action: r.action, support: r.support }))] }));
+  }
   function addActionRow() {
     setForm(prev => ({ ...prev, actionPlan: [...prev.actionPlan, { focus: "", action: "", support: "" }] }));
   }
@@ -8093,6 +8127,30 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
 
       <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <p className="text-sm font-semibold text-slate-800">Action Plan</p>
+        {(() => {
+          const have = new Set((form.actionPlan || []).map(r => (r.focus || "").trim().toLowerCase()));
+          const sugg = suggestActionRows(form).filter(x => !have.has(x.focus.toLowerCase()));
+          if (!sugg.length) return null;
+          return (
+            <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-indigo-800">Suggested from this observation</p>
+                {sugg.length > 1 && <button type="button" onClick={() => addSuggestedRows(sugg)} className="text-xs font-semibold text-indigo-700 hover:text-indigo-800">Add all</button>}
+              </div>
+              {sugg.map(x => (
+                <div key={x.focus} className="flex items-start gap-2 bg-white border border-slate-200 rounded-md p-2">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold text-slate-800">{x.focus}{x.rating && <span className={`ml-1.5 text-[10px] font-semibold ${x.rating === "Needs attention" ? "text-red-600" : "text-amber-600"}`}>{x.rating}</span>}</p>
+                    <p className="text-xs text-slate-600 whitespace-pre-wrap">{x.action}</p>
+                    {x.evidence && <p className="text-[11px] text-slate-400 italic mt-0.5">Your note: {x.evidence.length > 120 ? x.evidence.slice(0, 117) + "…" : x.evidence}</p>}
+                  </div>
+                  <button type="button" onClick={() => addSuggestedRows([x])} className="text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-2.5 py-1 rounded-md shrink-0">+ Add</button>
+                </div>
+              ))}
+              <p className="text-[11px] text-slate-500">Added rows can be edited below and are included in the saved PDF.</p>
+            </div>
+          );
+        })()}
         {form.actionPlan.length > 0 && (
           <div className="space-y-2">
             {form.actionPlan.map((row, i) => (
