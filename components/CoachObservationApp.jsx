@@ -14052,13 +14052,16 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
   // with each save so the server can re-check who is changing what.
   const panelCredsRef = useRef(null);
   const [adminSaveError, setAdminSaveError] = useState("");
+  const adminSaveErrorRef = useRef("");
+  const removeConfirmRef = useRef(null);
   useEffect(() => { if (!panelAuthed) panelCredsRef.current = null; }, [panelAuthed]);
   async function commitAdminSettings(next, pins) {
-    setAdminSaveError("");
+    setAdminSaveError(""); adminSaveErrorRef.current = "";
     const c = panelCredsRef.current;
-    if (!c) { setAdminSaveError("Your Admin Settings session has expired — lock the panel and unlock it again, then retry."); return false; }
+    const fail = (m) => { adminSaveErrorRef.current = m; setAdminSaveError(m); return false; };
+    if (!c) return fail("Your Admin Settings session has expired — lock the panel and unlock it again, then retry.");
     try { await saveAdminSettings(next, pins, c); return true; }
-    catch (e) { setAdminSaveError(e.message || "Could not save admin settings."); return false; }
+    catch (e) { return fail(e.message || "Could not save admin settings."); }
   }
   const [signedInAdminName, setSignedInAdminName] = useState("");
   const [signedInAdminMatch, setSignedInAdminMatch] = useState(null);
@@ -14088,6 +14091,12 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
   const [editAdminPinSuccessName, setEditAdminPinSuccessName] = useState("");
   const [confirmRemoveAdminName, setConfirmRemoveAdminName] = useState(null);
   const [removeAdminError, setRemoveAdminError] = useState("");
+  // The "Remove X?" confirmation sits below the whole admin list, so bring it into view when it opens.
+  useEffect(() => {
+    if (confirmRemoveAdminName && removeConfirmRef.current) {
+      try { removeConfirmRef.current.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) {}
+    }
+  }, [confirmRemoveAdminName]);
   const [binOpen, setBinOpen] = useState(false);
   const [binLoading, setBinLoading] = useState(false);
   const [binItems, setBinItems] = useState(null);
@@ -14620,10 +14629,10 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
       if (masterCount <= 1) return { ok: false, reason: "This is the last FA Admin — add another Master before removing this one." };
     }
     if (iAmMaster) return { ok: true };
-    if (iAmLead && target.role === "course" && (target.memberFederations || []).some(mf => (signedInAdminMatch.memberFederations || []).includes(mf))) {
-      return { ok: true };
-    }
-    if (iAmLead && target.role === "coordinator" && (target.memberFederations || []).some(mf => (signedInAdminMatch.memberFederations || []).includes(mf))) {
+    // Same rule the server enforces: every federation the target belongs to must be one of the MF Admin's own.
+    const tmfs = target.memberFederations || [];
+    const withinOwnMfs = tmfs.length > 0 && tmfs.every(mf => (signedInAdminMatch.memberFederations || []).includes(mf));
+    if (iAmLead && (target.role === "course" || target.role === "coordinator") && withinOwnMfs) {
       return { ok: true };
     }
     return { ok: false, reason: "You don't have permission to remove this admin." };
@@ -14644,7 +14653,11 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
       const fallbackMaster = remainingAdmins.find(a => adminTier(a) === "master");
       nextSettings.sessionHostName = fallbackMaster ? fallbackMaster.name : "";
     }
-    if (!(await commitAdminSettings(nextSettings))) return;
+    if (!(await commitAdminSettings(nextSettings))) {
+      // Show why right beside the confirmation, not only in the toast at the bottom of the screen.
+      setRemoveAdminError(adminSaveErrorRef.current || "Could not remove that admin.");
+      return;
+    }
     setConfirmRemoveAdminName(null);
     setRemoveAdminError("");
   }
@@ -15081,7 +15094,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                   ))}
                 </div>
                 {confirmRemoveAdminName && (
-                  <div className="rounded-lg border border-red-200 bg-red-50 p-3 mb-3 flex items-center gap-2">
+                  <div ref={removeConfirmRef} className="rounded-lg border border-red-200 bg-red-50 p-3 mb-3 flex items-center gap-2">
                     <p className="text-xs text-red-700 flex-1">Remove {confirmRemoveAdminName} as an admin? Their PIN and admin access are gone — everything else they've done in CODA stays.</p>
                     <button onClick={() => handleRemoveAdmin(confirmRemoveAdminName)} className="text-xs font-semibold text-red-700 hover:text-red-800 whitespace-nowrap">Confirm Remove</button>
                     <button onClick={() => setConfirmRemoveAdminName(null)} className="text-xs text-slate-500 hover:text-slate-700 whitespace-nowrap">Cancel</button>
