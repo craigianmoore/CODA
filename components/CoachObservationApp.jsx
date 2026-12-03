@@ -8443,6 +8443,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
   const [collapsedCourses, setCollapsedCourses] = useState(() => new Set());
   const [collapsedMfs, setCollapsedMfs] = useState(() => new Set());
   const [expandedTaskId, setExpandedTaskId] = useState(null);
+  const [teamEdit, setTeamEdit] = useState(null); // { id, value } while editing the Goalscoring Presentation team inline
   const [idpExpandedTaskId, setIdpExpandedTaskId] = useState(null);
   const [corrOpenTaskId, setCorrOpenTaskId] = useState(null);
   const [corrDraft, setCorrDraft] = useState({ type: CORRESPONDENCE_TYPES[0], date: "", note: "" });
@@ -9422,6 +9423,17 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
     const cardCoach = coaches.find(c => c.id === task.coachId);
     const updated = applyCourseworkToggle(task, label, cardCoach?.topics);
     saveCompletedTasks(completedTasks.map(t => t.id === task.id ? updated : t));
+  }
+
+  // Inline edit of the team shown next to Goalscoring Presentation. Same access check as ticking an item.
+  function saveTeamForTask(task, value) {
+    if (!progressAuthed || !adminHasCourseAccess(progressAuthMatch, task.courseNumber, task.memberFederation)) {
+      setProgressAuthForTaskId(task.id);
+      setProgressAuthName(""); setProgressAuthPin(""); setProgressAuthError(false);
+      return;
+    }
+    saveCompletedTasks(completedTasks.map(r => r.id === task.id ? { ...r, team: value.trim(), updatedAt: new Date().toISOString() } : r));
+    setTeamEdit(null);
   }
 
   function renderCourseReport() {
@@ -10786,7 +10798,24 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                                                             {suggestedTopics.includes(item.label) && <span className="text-amber-500" title="Suggested focus from IDP Performance Gap">★</span>}
                                                           </span>
                                                           <span className="flex items-center gap-1.5 shrink-0">
-                                                            {item.team && <span className="text-slate-500">({item.team})</span>}
+                                                            {item.label === "Goalscoring Presentation" ? (
+                                                              teamEdit && teamEdit.id === t.id ? (
+                                                                <span className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                                                                  <input autoFocus value={teamEdit.value} onChange={e => setTeamEdit({ id: t.id, value: e.target.value })}
+                                                                    onKeyDown={e => { if (e.key === "Enter") saveTeamForTask(t, teamEdit.value); if (e.key === "Escape") setTeamEdit(null); }}
+                                                                    placeholder="Team" className="w-32 border border-slate-300 rounded px-1.5 py-0.5 text-xs" />
+                                                                  <button type="button" onClick={() => saveTeamForTask(t, teamEdit.value)} className="font-semibold text-emerald-700 hover:underline">Save</button>
+                                                                  <button type="button" onClick={() => setTeamEdit(null)} className="text-slate-400 hover:underline">Cancel</button>
+                                                                </span>
+                                                              ) : (
+                                                                <span className="flex items-center gap-1">
+                                                                  {item.team && <span className="text-slate-500">({item.team})</span>}
+                                                                  <button type="button" onClick={e => { e.stopPropagation(); setTeamEdit({ id: t.id, value: t.team || "" }); }} className="text-indigo-600 font-semibold hover:underline">{item.team ? "Edit" : "+ Team"}</button>
+                                                                </span>
+                                                              )
+                                                            ) : (
+                                                              item.team && <span className="text-slate-500">({item.team})</span>
+                                                            )}
                                                             {item.outcome && (
                                                               <span className={`font-semibold px-1.5 py-0.5 rounded-full ${outcomeBadgeClass(item.outcome)}`}>{item.outcome}</span>
                                                             )}
