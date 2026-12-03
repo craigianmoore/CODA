@@ -14906,13 +14906,6 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                 </p>
               )}
 
-              {iAmMaster && (
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <DataExportTool />
-                  <DataImportTool />
-                </div>
-              )}
-
               <div>
                 <p className="text-sm font-semibold text-slate-800 mb-1">Export Observation History</p>
                 <p className="text-xs text-slate-500 mb-2">
@@ -15569,6 +15562,13 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                   <button onClick={handleFullPinReset} className="text-sm font-semibold text-red-600 hover:text-red-700">Reset All Admin PINs</button>
                   {resetAllError && <p className="text-xs text-red-600 mt-1">{resetAllError}</p>}
                   {resetAllSuccess && <p className="text-xs text-emerald-600 mt-1">All admin PINs have been reset.</p>}
+                </div>
+              )}
+
+              {iAmMaster && (
+                <div className="border-t border-slate-100 pt-3 grid sm:grid-cols-2 gap-3">
+                  <DataExportTool />
+                  <DataImportTool />
                 </div>
               )}
             </div>
