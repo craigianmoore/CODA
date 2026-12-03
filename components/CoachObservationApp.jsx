@@ -2227,6 +2227,17 @@ function reportActivity(action, detail) {
     }).catch(() => {});
   } catch (e) {}
 }
+// Tells the server this person is signed in right now (shown to MF Admin and above in Admin → Activity).
+function sendPresence(signOut) {
+  if (typeof window === "undefined" || !ACTIVITY_WHO) return;
+  try {
+    fetch("/api/presence", {
+      method: "POST", credentials: "same-origin", keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ who: ACTIVITY_WHO.who, role: ACTIVITY_WHO.role, signOut: signOut === true }),
+    }).catch(() => {});
+  } catch (e) {}
+}
 const ACTIVITY_TABLE_LABEL = { observations: "observation", cets: "CET", coaches: "coach", courses: "course", completed_tasks: "course record", cet_assessments: "CET assessment" };
 function obsBrief(o) {
   return [o.coachName || o.coachId, o.courseNumber || o.formalCourseName, o.sessionTopic].filter(Boolean).join(" · ");
@@ -2304,6 +2315,16 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
   useEffect(() => { try { window.scrollTo({ top: 0, left: 0, behavior: "auto" }); } catch {} }, [tabState]);
   const [codaSession, setCodaSession] = useState(() => loadCodaSession());
   setActivityWho(codaSession);
+  // Heartbeat while a signed-in tab is open and visible, about once a minute.
+  useEffect(() => {
+    if (!codaSession || !codaSession.name) return;
+    const beat = () => { if (document.visibilityState === "visible") sendPresence(false); };
+    beat();
+    const id = setInterval(beat, 60000);
+    document.addEventListener("visibilitychange", beat);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", beat); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [codaSession && codaSession.name, codaSession && codaSession.kind]);
   // A FIFA CE (no CODA rights) only ever sees the FIFA CE tab.
   const fifaOnly = sessionIsFifaOnly(codaSession);
   const tab = fifaOnly ? "fifa" : tabState;
@@ -2313,6 +2334,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
   }
 
   function handleSignOut() {
+    sendPresence(true);
     setCodaSession(null);
     saveCodaSession(null);
   }
@@ -3863,7 +3885,8 @@ function CourseTrackingSections({ coaches, completedTasks, saveCompletedTasks, c
 // A banner that starts collapsed and expands on click — used in Logistics
 // to keep CETs, Courses, and Coaches out of the way until wanted. Content
 // is only actually mounted/rendered once expanded, not just visually hidden.
-// FA Admin only: the activity log (server-recorded + app-reported entries).
+const PRESENCE_ROLE_LABEL = { master: "FA Admin", lead: "MF Admin", coordinator: "MF Coordinator", course: "Course Admin", fifa: "FIFA", cet: "CET", admin: "Admin" };
+// FA Admin and MF Admin: who is signed in now, plus the activity log (server-recorded + app-reported entries).
 function ActivityLogSection({ creds }) {
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState(null);
@@ -3873,7 +3896,22 @@ function ActivityLogSection({ creds }) {
   const [kind, setKind] = useState("all");
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(100);
+  const [presence, setPresence] = useState(null);
+  async function loadPresence() {
+    try {
+      const res = await fetch("/api/admin/presence", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: creds.name, pin: creds.pin }) });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) setPresence(j);
+    } catch (e) { /* leave the last list showing */ }
+  }
+  useEffect(() => {
+    if (!open) return;
+    const id = setInterval(loadPresence, 30000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   async function load() {
+    loadPresence();
     setBusy(true); setError("");
     try {
       const res = await fetch("/api/admin/activity", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: creds.name, pin: creds.pin }) });
@@ -3898,12 +3936,29 @@ function ActivityLogSection({ creds }) {
   return (
     <div className="border-t border-slate-100 pt-3">
       <div className="flex items-center justify-between gap-2 mb-1">
-        <p className="text-sm font-semibold text-slate-800">Activity log (FA Admin only)</p>
+        <p className="text-sm font-semibold text-slate-800">Activity log and who's online (FA Admin and MF Admin only)</p>
         {!open && <button onClick={() => { setOpen(true); load(); }} className="text-xs font-semibold text-indigo-600 hover:text-indigo-700">Open log</button>}
       </div>
       <p className="text-xs text-slate-500 mb-2">Who did what, by initials. <b>Server-recorded</b> entries (sign-ins, wrong PINs, admin and access changes, course renames) are written by the server and can be trusted. <b>App-reported</b> entries (deletes, imports, submits, edits, close/reopen) come from the browser, so treat them as a good guide rather than proof.</p>
       {open && (
         <div>
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-2.5 mb-3">
+            <p className="text-xs font-semibold text-emerald-800 mb-1">Online now{presence && !presence.unavailable ? " (" + presence.online.length + ")" : ""}</p>
+            {!presence && <p className="text-xs text-slate-500">Loading…</p>}
+            {presence && presence.unavailable && <p className="text-xs text-amber-700">Online status is not set up yet. Run the presence migration in Supabase first.</p>}
+            {presence && !presence.unavailable && !presence.online.length && <p className="text-xs text-slate-500">No one is signed in right now.</p>}
+            {presence && presence.online.map(p => (
+              <div key={p.who} className="flex items-center gap-2 text-xs py-0.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                <span className="font-semibold text-slate-800">{p.who}</span>
+                <span className="text-slate-500">{PRESENCE_ROLE_LABEL[p.role] || p.role} · since {new Date(p.since).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}</span>
+              </div>
+            ))}
+            {presence && !presence.unavailable && presence.recent.length > 0 && (
+              <p className="text-[11px] text-slate-500 mt-1.5">Seen in the last 24 hours: {presence.recent.slice(0, 12).map(p => p.who + " (" + new Date(p.lastSeen).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" }) + ")").join(", ")}{presence.recent.length > 12 ? "…" : ""}</p>
+            )}
+            <p className="text-[11px] text-slate-400 mt-1">Based on each signed-in tab checking in about once a minute, so it can lag by a few minutes. Updates every 30 seconds while this is open.</p>
+          </div>
           <div className="flex flex-wrap items-center gap-2 mb-2">
             <select value={who} onChange={e => { setWho(e.target.value); setShown(100); }} className="border border-slate-300 rounded-lg px-2 py-1.5 text-xs">
               <option value="">Everyone</option>
@@ -14893,7 +14948,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
               </div>
               )}
 
-              {iAmMaster && <ActivityLogSection creds={panelCredsRef.current} />}
+              {(iAmMaster || iAmLead) && <ActivityLogSection creds={panelCredsRef.current} />}
 
               {(iAmMaster || iAmLead || iAmCoordinator) && (
                 <div className="border-t border-slate-100 pt-3">
