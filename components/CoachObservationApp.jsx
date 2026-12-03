@@ -756,11 +756,14 @@ function dominantMfForGroup(group) {
 // saved before the rename still hold the old value, so normalise on read.
 function normProgress(s) { return s === "As Expected" ? "On Track" : s; }
 
+// Newest course first. Courses carry no start date, so the course number is the
+// order: the highest number is treated as the most recent. Numbers compare
+// numerically (so "9" sits below "10"), and "2026-14" style numbers work too.
 function courseNumericSort(a, b) {
-  const na = parseInt(a.courseNumber, 10);
-  const nb = parseInt(b.courseNumber, 10);
-  if (!isNaN(na) && !isNaN(nb)) return na - nb;
-  return a.courseNumber.localeCompare(b.courseNumber);
+  const x = String(a.courseNumber || ""), y = String(b.courseNumber || "");
+  const xn = /^\d/.test(x), yn = /^\d/.test(y);
+  if (xn !== yn) return xn ? -1 : 1; // numbered courses before free-text ones
+  return y.localeCompare(x, undefined, { numeric: true });
 }
 
 const REASSESSMENT_SUFFIX = " (Reassessment)";
