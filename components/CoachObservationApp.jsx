@@ -14941,7 +14941,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
       )}
 
       {showAdminPanel && (
-        <div className="bg-slate-50 border border-slate-300 border-t-4 border-t-[#004890] rounded-lg p-5 mt-10 shadow-sm space-y-3">
+        <div className="bg-slate-50 border border-slate-300 border-t-8 border-t-[#004890] rounded-lg p-5 mt-4 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <p className="text-sm font-semibold text-slate-800 flex items-center gap-1.5"><Settings className="w-4 h-4" /> Admin Settings</p>
             <button onClick={resetAdminPanel} className="text-slate-500 hover:text-slate-600"><X className="w-4 h-4" /></button>
