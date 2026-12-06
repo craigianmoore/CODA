@@ -3261,8 +3261,8 @@ function Header({ tab, setTab, viewMode, onViewModeChange, fontScale, onFontScal
             <b>Your admin PIN is only 4 digits.</b> Please change it to 6 digits: open <b>Admin</b>, unlock with your current PIN, then use <b>Change Your PIN</b>. After you change it and sign in again, this notice goes away.
           </div>
         )}
-        <nav className="flex items-center gap-2 pb-2 -mb-px">
-          <div className="flex items-center flex-wrap gap-x-0.5 flex-1 min-w-0">
+        <nav className="pb-2 -mb-px">
+          <div className="flex items-center flex-wrap gap-x-0.5 min-w-0">
           {visibleItems.map(it => {
             const Icon = it.icon;
             const active = tab === it.id || (tab === "report" && it.id === "history");
@@ -3285,12 +3285,14 @@ function Header({ tab, setTab, viewMode, onViewModeChange, fontScale, onFontScal
           })}
           </div>
           {onAdminClick && (
-            <button
-              onClick={onAdminClick}
-              className="ml-auto flex items-center gap-1 px-2 py-1 mb-2 text-xs font-semibold text-blue-700 border border-blue-500 rounded-md whitespace-nowrap hover:bg-blue-50 transition-colors shrink-0"
-            >
-              <Lock className="w-3 h-3" /> Admin
-            </button>
+            <div className="flex justify-end mt-1">
+              <button
+                onClick={onAdminClick}
+                className="flex items-center gap-1 px-2 py-1 text-xs font-semibold text-blue-700 border border-blue-500 rounded-md whitespace-nowrap hover:bg-blue-50 transition-colors shrink-0"
+              >
+                <Lock className="w-3 h-3" /> Admin
+              </button>
+            </div>
           )}
         </nav>
       </div>
@@ -6920,6 +6922,34 @@ function RiskLibraryTab({ catalogue }) {
       <div>
         <h2 className="text-xl font-bold text-slate-900">Risk Library</h2>
         <p className="text-sm text-slate-500">Risks already assessed, with their standard controls and ratings. Use it as a reference when a decision is tricky.</p>
+      </div>
+      <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <p className="text-sm font-semibold text-slate-900">How to read the ratings</p>
+        <p className="text-xs text-slate-600"><span className="font-semibold text-slate-700">Initial rating:</span> how serious the risk is before any controls are put in place, as if nothing was done about it.</p>
+        <p className="text-xs text-slate-600"><span className="font-semibold text-slate-700">Residual rating:</span> how serious it still is once the standard controls are in place. It is what is left over, so it should be lower than the initial rating.</p>
+        <p className="text-xs text-slate-500">Think of a wet, slippery floor: unmarked it is a High risk (initial); with a wet-floor sign, a mop and non-slip mats it drops to Low (residual).</p>
+        <div className="overflow-x-auto">
+          <table className="text-xs border-collapse">
+            <thead>
+              <tr>
+                <th className="p-1.5 text-left text-slate-500 font-semibold">Likelihood \ Consequence</th>
+                {RAPA_CONSEQUENCES.map(c => <th key={c} className="p-1.5 text-slate-600 font-semibold">{c}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {RAPA_LIKELIHOODS.map((l, li) => (
+                <tr key={l}>
+                  <th className="p-1.5 text-left text-slate-600 font-semibold whitespace-nowrap">{l}</th>
+                  {RAPA_CONSEQUENCES.map((c, ci) => (
+                    <td key={c} className="p-1">
+                      <span className={`block text-center text-[10px] font-semibold px-2 py-1 rounded border ${rapaRatingBadgeClass(RAPA_RATING_GRID[li][ci])}`}>{RAPA_RATING_GRID[li][ci]}</span>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
       <div className="relative">
         <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
