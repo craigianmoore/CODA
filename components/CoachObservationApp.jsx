@@ -3067,6 +3067,7 @@ function SignInGate({ educators, adminSettings, adminLockouts, recordAdminAttemp
   const [cetId, setCetId] = useState("");
   const [adminName, setAdminName] = useState("");
   const [adminPin, setAdminPin] = useState("");
+  const [recovery, setRecovery] = useState(false); // emergency sign-in with the long recovery passphrase
   const [error, setError] = useState("");
 
   const [cetPin, setCetPin] = useState("");
@@ -3150,11 +3151,19 @@ function SignInGate({ educators, adminSettings, adminLockouts, recordAdminAttemp
               <input value={adminName} onChange={e => { setAdminName(e.target.value); setError(""); }} className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm" />
             </div>
             <div>
-              <label className="text-xs font-medium text-slate-500 mb-1.5 block">PIN</label>
-              <input type="password" inputMode="numeric" maxLength={6} value={adminPin}
-                onChange={e => { setAdminPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }}
-                onKeyDown={e => { if (e.key === "Enter") signInAsAdmin(); }}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-center tracking-widest" />
+              <label className="text-xs font-medium text-slate-500 mb-1.5 block">{recovery ? "Recovery passphrase" : "PIN"}</label>
+              {recovery ? (
+                <input type="password" autoComplete="off" maxLength={64} value={adminPin}
+                  onChange={e => { setAdminPin(e.target.value.replace(/\s/g, "").slice(0, 64)); setError(""); }}
+                  onKeyDown={e => { if (e.key === "Enter") signInAsAdmin(); }}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm" />
+              ) : (
+                <input type="password" inputMode="numeric" maxLength={6} value={adminPin}
+                  onChange={e => { setAdminPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }}
+                  onKeyDown={e => { if (e.key === "Enter") signInAsAdmin(); }}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-center tracking-widest" />
+              )}
+              <button type="button" onClick={() => { setRecovery(r => !r); setAdminPin(""); setError(""); }} className="mt-1.5 text-[11px] text-slate-400 hover:text-slate-600 underline">{recovery ? "Use my 6-digit PIN" : "Recovery sign-in"}</button>
             </div>
             {error && <p className="text-xs text-red-600">{error}</p>}
             <div className="flex gap-2">
@@ -14944,8 +14953,8 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
               <div className="grid sm:grid-cols-2 gap-2">
                 <input value={panelName} onChange={e => { setPanelName(e.target.value); setPanelAuthError(false); setSessionHostBlockedMessage(""); }}
                   placeholder="Admin name" className={`border rounded-lg px-3 py-2 text-sm ${panelAuthError ? "border-red-400" : "border-slate-300"}`} />
-                <input type="password" inputMode="numeric" maxLength={6} value={panelPin}
-                  onChange={e => { setPanelPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setPanelAuthError(false); setSessionHostBlockedMessage(""); }}
+                <input type="password" autoComplete="off" maxLength={64} value={panelPin}
+                  onChange={e => { setPanelPin(e.target.value.replace(/\s/g, "").slice(0, 64)); setPanelAuthError(false); setSessionHostBlockedMessage(""); }}
                     onKeyDown={e => { if (e.key === "Enter") handleUnlockPanel(); }}
                   placeholder="Current PIN" className={`border rounded-lg px-3 py-2 text-sm text-center tracking-widest ${panelAuthError ? "border-red-400" : "border-slate-300"}`} />
               </div>
