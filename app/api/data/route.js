@@ -70,6 +70,22 @@ export async function POST(request) {
         const skipItem = table === "coaches" || (s.kind === "cet" && table !== "observations");
         if (b.op === "upsert" && !skipItem && !rowVisible(scope, table, b.item)) return deny(403, "Not allowed.");
       }
+      // Only a Full Admin can approve, return or decide. Everyone else may only save a
+      // record in its fresh state, or leave the decision fields exactly as they are.
+      if (b.op === "upsert" && (table === "rapa_assessments" || table === "rapa_proposals") && !(s.kind === "admin" && s.admin.role === "master")) {
+        const prot = table === "rapa_assessments"
+          ? ["status", "execSignoff", "approvedBy", "approvedAt", "decision", "decisionNote", "decidedAt"]
+          : ["status", "decision", "decidedAt", "decisionBy"];
+        const fresh = table === "rapa_assessments" ? { status: "submitted" } : { status: "pending" };
+        const id = String((b.item && b.item.id) || "");
+        const { data: cur } = await sb.from(table).select("data").eq("id", id).maybeSingle();
+        const c = (cur && cur.data) || {}, it = b.item || {};
+        const norm = (v) => String(v == null ? "" : v);
+        const same = prot.every((k) => norm(it[k]) === norm(c[k]));
+        const isFresh = prot.every((k) => norm(it[k]) === (k in fresh ? fresh[k] : ""));
+        const isDraft = table === "rapa_assessments" && norm(it.status) === "draft" && prot.filter((k) => k !== "status").every((k) => norm(it[k]) === "");
+        if (!same && !isFresh && !isDraft) return deny(403, "Only a Full Admin can approve or decide this.");
+      }
       if (b.op === "upsert") {
         const item = b.item;
         if (!item || typeof item !== "object" || !item.id) return deny(400, "Bad record.");

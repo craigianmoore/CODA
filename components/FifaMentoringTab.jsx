@@ -119,7 +119,7 @@ export default function FifaMentoringTab({ session }) {
   if (status === "denied") {
     return (
       <div className="max-w-md mx-auto bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-600">
-        Your login does not have FIFA CE access. An FA Admin can switch it on for you in History &rarr; Admin.
+        Your login does not have FIFA CE access. A Full Admin can switch it on for you in History &rarr; Admin.
       </div>
     );
   }

@@ -116,9 +116,9 @@ tracker) sits behind its own permission, independent of CODA admin rights:
 
 | Login | Sees |
 |---|---|
-| FA Admin (master) | CODA and FIFA CE |
-| MF Admin / Coordinator / Course Admin | CODA only, unless an FA Admin switches **FIFA: on** next to their name (History -> Admin) |
-| **FIFA CE** (new role, added by an FA Admin) | FIFA CE only |
+| Full Admin (master) | CODA and FIFA CE |
+| MF Admin / Coordinator / Course Admin | CODA only, unless a Full Admin switches **FIFA: on** next to their name (History -> Admin) |
+| **FIFA CE** (new role, added by a Full Admin) | FIFA CE only |
 
 Same named per-person PIN as the rest of CODA. The page, its data and the FIFA
 toolkit PDFs are served only by `/api/fifa/*`, which re-checks the permission on
@@ -149,7 +149,7 @@ Admin names, PINs and sign-in lockouts are no longer readable or writable with t
 public anon key. The browser only gets a PIN-free list (`/api/admin/directory`) and asks
 the server to check a PIN (`/api/admin/verify`) or to save a change
 (`/api/admin/settings`, which re-checks that the signed-in admin is allowed to make
-that exact change: only an FA Admin can change roles, other admins' PINs, FIFA access
+that exact change: only a Full Admin can change roles, other admins' PINs, FIFA access
 or limits; an MF Admin can manage Course Admins/Coordinators in their own federation;
 anyone can change their own PIN).
 
@@ -159,7 +159,7 @@ Needs `SUPABASE_SERVICE_ROLE_KEY` (already required for FIFA CE). Optional:
   master admin via "Recovery sign-in". Server-only: store it as a Secret in Vercel and never use a
   `NEXT_PUBLIC_` name, which would expose it to the browser.
 - `CODA_BOOTSTRAP_ADMIN_NAME` / `CODA_BOOTSTRAP_ADMIN_PIN` - only used if no admin
-  settings have ever been saved, to seed the first FA Admin.
+  settings have ever been saved, to seed the first Full Admin.
 
 Rollout order matters:
 

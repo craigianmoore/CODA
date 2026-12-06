@@ -5,7 +5,7 @@ import { listPresence } from "../../../../lib/admin/presence";
 export const dynamic = "force-dynamic";
 const NS = { "Cache-Control": "no-store" };
 
-// FA Admin or MF Admin only: { name, pin } returns who is online now and who was seen in the last 24 hours.
+// Full Admin or MF Admin only: { name, pin } returns who is online now and who was seen in the last 24 hours.
 export async function POST(request) {
   if (!sameOrigin(request)) return NextResponse.json({ error: "Cross-origin request refused." }, { status: 403, headers: NS });
   let body = {};
@@ -13,7 +13,7 @@ export async function POST(request) {
   try {
     const a = await authenticate(body.name, body.pin, "", clientIp(request));
     if (a.error) return NextResponse.json({ error: a.error }, { status: a.status, headers: NS });
-    if (a.admin.role !== "master" && a.admin.role !== "lead") return NextResponse.json({ error: "Only an FA Admin or MF Admin can see who is online." }, { status: 403, headers: NS });
+    if (a.admin.role !== "master" && a.admin.role !== "lead") return NextResponse.json({ error: "Only a Full Admin or MF Admin can see who is online." }, { status: 403, headers: NS });
     try {
       return NextResponse.json(await listPresence(), { headers: NS });
     } catch {
