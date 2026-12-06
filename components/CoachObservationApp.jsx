@@ -3148,7 +3148,7 @@ function SignInGate({ educators, adminSettings, adminLockouts, recordAdminAttemp
           <div className="space-y-3">
             <div>
               <label className="text-xs font-medium text-slate-500 mb-1.5 block">Admin name</label>
-              <input value={adminName} onChange={e => { setAdminName(e.target.value); setError(""); }} className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm" />
+              <input autoFocus value={adminName} onChange={e => { setAdminName(e.target.value); setError(""); }} className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm" />
             </div>
             <div>
               <label className="text-xs font-medium text-slate-500 mb-1.5 block">{recovery ? "Recovery passphrase" : "PIN"}</label>
