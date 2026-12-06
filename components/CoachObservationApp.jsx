@@ -14941,7 +14941,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
       )}
 
       {showAdminPanel && (
-        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+        <div className="bg-slate-50 border border-slate-300 border-t-8 border-t-[#004890] rounded-lg p-5 mt-4 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <p className="text-sm font-semibold text-slate-800 flex items-center gap-1.5"><Settings className="w-4 h-4" /> Admin Settings</p>
             <button onClick={resetAdminPanel} className="text-slate-500 hover:text-slate-600"><X className="w-4 h-4" /></button>
@@ -14951,7 +14951,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
             <div className="space-y-2">
               <p className="text-xs text-slate-500">Enter an admin name and the current PIN to manage admin settings.</p>
               <div className="grid sm:grid-cols-2 gap-2">
-                <input value={panelName} onChange={e => { setPanelName(e.target.value); setPanelAuthError(false); setSessionHostBlockedMessage(""); }}
+                <input autoFocus value={panelName} onChange={e => { setPanelName(e.target.value); setPanelAuthError(false); setSessionHostBlockedMessage(""); }}
                   placeholder="Admin name" className={`border rounded-lg px-3 py-2 text-sm ${panelAuthError ? "border-red-400" : "border-slate-300"}`} />
                 <input type="password" autoComplete="off" maxLength={64} value={panelPin}
                   onChange={e => { setPanelPin(e.target.value.replace(/\s/g, "").slice(0, 64)); setPanelAuthError(false); setSessionHostBlockedMessage(""); }}
