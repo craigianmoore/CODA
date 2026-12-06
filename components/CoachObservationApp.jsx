@@ -2920,6 +2920,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
             openDraftId={pendingCetDraftId} onOpenDraftHandled={() => setPendingCetDraftId(null)}
           />
         )}
+        {tab === "riskLibrary" && <RiskLibraryTab catalogue={rapaCatalogue || RAPA_DEFAULT_CATALOGUE} />}
         {tab === "rapa" && (
           <RapaTab
             session={codaSession}
@@ -3187,6 +3188,7 @@ function Header({ tab, setTab, viewMode, onViewModeChange, fontScale, onFontScal
     { id: "history", label: "History", icon: FileText },
     { id: "cetAssessment", label: "CET Obs.", fullLabel: "CET Observation", icon: Award },
     { id: "rapa", label: "RAPA", icon: ShieldAlert },
+    { id: "riskLibrary", label: "Risk Library", icon: Search },
   ];
   const fifaItem = { id: "fifa", label: "FIFA CE", icon: BookOpen };
   const visibleItems = sessionIsFifaOnly(session) ? [fifaItem] : (sessionHasFifa(session) ? [...items, fifaItem] : items);
@@ -6902,6 +6904,44 @@ function buildCandidateHtml(task, coach, observations, proxyLogos = false) {
       </div>
     </body>
   </html>`;
+}
+
+// Read-only list of every risk category that has been assessed, with its typical hazards,
+// standard controls and standard ratings. Open to every signed-in CET and admin as a
+// reference when making tricky decisions; editing stays in RAPA > Admin (Full Admin).
+function RiskLibraryTab({ catalogue }) {
+  const [q, setQ] = useState("");
+  const needle = q.trim().toLowerCase();
+  const items = Object.entries(catalogue || {})
+    .map(([key, c]) => ({ key, ...c }))
+    .filter(c => !needle || [c.label, c.typical, c.controls].some(t => (t || "").toLowerCase().includes(needle)));
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-xl font-bold text-slate-900">Risk Library</h2>
+        <p className="text-sm text-slate-500">Risks already assessed, with their standard controls and ratings. Use it as a reference when a decision is tricky.</p>
+      </div>
+      <div className="relative">
+        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search risks, hazards or controls" className="w-full border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-sm" />
+      </div>
+      {items.length === 0 ? (
+        <p className="text-sm text-slate-500">No risks match your search.</p>
+      ) : items.map(c => (
+        <div key={c.key} className="bg-white rounded-xl border border-slate-200 p-4 space-y-2">
+          <div className="flex items-start justify-between gap-3">
+            <p className="text-sm font-semibold text-slate-900">{c.label}</p>
+            <div className="flex gap-1.5 shrink-0">
+              {c.stdRating1 && <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${rapaRatingBadgeClass(c.stdRating1)}`}>Initial: {c.stdRating1}</span>}
+              {c.stdRating2 && <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${rapaRatingBadgeClass(c.stdRating2)}`}>Residual: {c.stdRating2}</span>}
+            </div>
+          </div>
+          {c.typical && <p className="text-xs text-slate-600"><span className="font-semibold text-slate-700">Typical hazards:</span> {c.typical}</p>}
+          {c.controls && <p className="text-xs text-slate-600"><span className="font-semibold text-slate-700">Standard controls:</span> {c.controls}</p>}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function RapaTab({ session, educators, adminSettings, adminLockouts, recordAdminAttempt,
