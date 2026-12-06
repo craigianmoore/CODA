@@ -1361,7 +1361,7 @@ function migrateAdminSettings(raw) {
 // Coach Education Manager) is scoped to one or more Member Federations;
 // "course" (Course Admin, appointed by Master or Lead) is scoped to
 // specific course numbers within one federation — narrower than Lead.
-// Admin list order: FA Admins first, then each Member Federation (A-Z) with its
+// Admin list order: Full Admins first, then each Member Federation (A-Z) with its
 // MF Admin, MF Coordinator, then Course Admins; FIFA CEs last. Then by name.
 // Which group an admin is listed under: "master", "fifa", an MF key, or "".
 function adminGroupKey(a) {
@@ -1395,9 +1395,9 @@ function adminTier(adminMatch) {
   if (adminMatch.role === "course") return "course";
   return "master";
 }
-// FIFA CE is a separate permission from CODA admin rights. FA Admins
+// FIFA CE is a separate permission from CODA admin rights. Full Admins
 // (master) and FIFA CEs (tier "fifa", no CODA access) always have it; any
-// other admin only if an FA Admin switched it on for them. This only decides
+// other admin only if a Full Admin switched it on for them. This only decides
 // what the UI shows: /api/fifa/* re-checks it on the server for every request.
 function sessionHasFifa(session) {
   if (!session || session.kind !== "admin") return false;
@@ -1532,7 +1532,7 @@ function sessionVisibleCourseNumbers(session) {
 }
 // Applies both scoping rules to a single record. courseNumber/mfKey should
 // be pulled from whatever field that record type uses for each.
-// A CET signed in by name only has NO course access until an FA Admin, MF Admin
+// A CET signed in by name only has NO course access until a Full Admin, MF Admin
 // or MF Coordinator grants it (selected course numbers, or every course in a
 // federation). opts.noCourseOk lets observations that aren't tied to a course
 // (informal club sessions) through; opts.own lets a CET see their own work.
@@ -2922,6 +2922,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
         )}
         {tab === "rapa" && (
           <RapaTab
+            session={session}
             educators={educators}
             adminSettings={adminSettings} adminLockouts={adminLockouts} recordAdminAttempt={recordAdminAttempt}
             rapaAssessments={rapaAssessments} saveRapaAssessments={saveRapaAssessments}
@@ -2980,7 +2981,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
               <div>
                 <RemoveAllBar
                   label="Remove All Coaches" count={coaches.length} onClear={() => saveCoaches([])} masterOnly
-                  warningText={`This will permanently delete all ${coaches.length} coach${coaches.length === 1 ? "" : "es"}. Past observations will remain in History but will no longer show a linked coach profile. This cannot be undone and is restricted to FA Admins — coach profiles aren't tagged to a Member Federation, so this action can't be safely scoped to a Federation Admin.`}
+                  warningText={`This will permanently delete all ${coaches.length} coach${coaches.length === 1 ? "" : "es"}. Past observations will remain in History but will no longer show a linked coach profile. This cannot be undone and is restricted to Full Admins — coach profiles aren't tagged to a Member Federation, so this action can't be safely scoped to a Federation Admin.`}
                   adminSettings={adminSettings} adminLockouts={adminLockouts} recordAdminAttempt={recordAdminAttempt}
                 />
                 <CoachesTab
@@ -3247,7 +3248,7 @@ function Header({ tab, setTab, viewMode, onViewModeChange, fontScale, onFontScal
           {session && (
             <div className="flex items-center gap-1.5 ml-2 text-xs text-slate-500 shrink-0">
               <span className="hidden sm:inline">
-                {session.kind === "cet" ? session.name : `${session.name} · ${{ master: "FA Admin", lead: "MF Admin (TD/CEM)", coordinator: "MF Coordinator", course: "Course Admin", fifa: "FIFA CE" }[session.tier] || "Admin"}`}
+                {session.kind === "cet" ? session.name : `${session.name} · ${{ master: "Full Admin", lead: "MF Admin (TD/CEM)", coordinator: "MF Coordinator", course: "Course Admin", fifa: "FIFA CE" }[session.tier] || "Admin"}`}
               </span>
               <button onClick={onSignOut} className="font-semibold text-slate-500 hover:text-slate-600">Sign Out</button>
             </div>
@@ -3945,8 +3946,8 @@ function CourseTrackingSections({ coaches, completedTasks, saveCompletedTasks, c
 // A banner that starts collapsed and expands on click — used in Logistics
 // to keep CETs, Courses, and Coaches out of the way until wanted. Content
 // is only actually mounted/rendered once expanded, not just visually hidden.
-const PRESENCE_ROLE_LABEL = { master: "FA Admin", lead: "MF Admin", coordinator: "MF Coordinator", course: "Course Admin", fifa: "FIFA", cet: "CET", admin: "Admin" };
-// FA Admin and MF Admin: who is signed in now, plus the activity log (server-recorded + app-reported entries).
+const PRESENCE_ROLE_LABEL = { master: "Full Admin", lead: "MF Admin", coordinator: "MF Coordinator", course: "Course Admin", fifa: "FIFA", cet: "CET", admin: "Admin" };
+// Full Admin and MF Admin: who is signed in now, plus the activity log (server-recorded + app-reported entries).
 function ActivityLogSection({ creds }) {
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState(null);
@@ -3996,7 +3997,7 @@ function ActivityLogSection({ creds }) {
   return (
     <div className="border-t border-slate-100 pt-3">
       <div className="flex items-center justify-between gap-2 mb-1">
-        <p className="text-sm font-semibold text-slate-800">Activity log and who's online (FA Admin and MF Admin only)</p>
+        <p className="text-sm font-semibold text-slate-800">Activity log and who's online (Full Admin and MF Admin only)</p>
         {!open && <button onClick={() => { setOpen(true); load(); }} className="text-xs font-semibold text-indigo-600 hover:text-indigo-700">Open log</button>}
       </div>
       <p className="text-xs text-slate-500 mb-2">Who did what, by initials. <b>Server-recorded</b> entries (sign-ins, wrong PINs, admin and access changes, course renames) are written by the server and can be trusted. <b>App-reported</b> entries (deletes, imports, submits, edits, close/reopen) come from the browser, so treat them as a good guide rather than proof.</p>
@@ -4114,15 +4115,15 @@ function RemoveAllBar({ label, count, onClear, warningText, adminSettings, admin
       return;
     }
     if (masterOnly && !isMasterAdmin(match)) {
-      setScopeError("Only an FA Admin can do this.");
+      setScopeError("Only a Full Admin can do this.");
       return;
     }
     if (!masterOnly && isCourseAdmin(match)) {
-      setScopeError("Course Admins can't remove CETs — this needs an MF Admin (TD/CEM) or FA Admin.");
+      setScopeError("Course Admins can't remove CETs — this needs an MF Admin (TD/CEM) or Full Admin.");
       return;
     }
     if (!masterOnly && isCoordinatorAdmin(match)) {
-      setScopeError("MF Coordinators can't remove CETs — this needs an MF Admin (TD/CEM) or FA Admin.");
+      setScopeError("MF Coordinators can't remove CETs — this needs an MF Admin (TD/CEM) or Full Admin.");
       return;
     }
     onClear(match);
@@ -4359,7 +4360,7 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
     }
     if (!isMasterAdmin(match)) {
       setMergeAuthError(false);
-      setMergeAuthScopeError("Only an FA Admin can merge coach profiles — coach profiles aren't tagged to a Member Federation.");
+      setMergeAuthScopeError("Only a Full Admin can merge coach profiles — coach profiles aren't tagged to a Member Federation.");
       return;
     }
     setMergeAuthed(true);
@@ -4683,7 +4684,7 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
           <p className="text-sm font-semibold text-indigo-900">Assign Member Federation from Course History</p>
           <p className="text-xs text-indigo-700">
             For the {coachesBackfillableCount} coach{coachesBackfillableCount === 1 ? "" : "es"} with no Member Federation set, this looks at their existing Coaches Progress and observation records
-            and assigns whichever federation(s) those show — i.e. wherever they actually did the course. Coaches with no record at all to derive from are left unchanged. FA Admin only.
+            and assigns whichever federation(s) those show — i.e. wherever they actually did the course. Coaches with no record at all to derive from are left unchanged. Full Admin only.
           </p>
           {bulkCoachMfMsg && <p className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">{bulkCoachMfMsg}</p>}
           <div className="grid sm:grid-cols-2 gap-2">
@@ -4702,7 +4703,7 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
             <p className="text-xs text-red-600">
               {isLockedOut(adminLockouts, backfillAuthName)
                 ? `Too many incorrect attempts — locked for ${lockoutRemainingMinutes(adminLockouts, backfillAuthName)} more minute${lockoutRemainingMinutes(adminLockouts, backfillAuthName) === 1 ? "" : "s"}.`
-                : "Incorrect admin name or PIN, or not an FA Admin."}
+                : "Incorrect admin name or PIN, or not a Full Admin."}
             </p>
           )}
         </div>
@@ -5100,7 +5101,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [editingMfId, setEditingMfId] = useState(null);
   const [editingMfSelection, setEditingMfSelection] = useState([]);
-  // Course access (who may see which courses) — FA Admin, MF Admin and MF
+  // Course access (who may see which courses) — Full Admin, MF Admin and MF
   // Coordinator only, and only inside their own federation(s).
   const [editingAccessId, setEditingAccessId] = useState(null);
   const [accessCoordMfs, setAccessCoordMfs] = useState([]);
@@ -5310,12 +5311,12 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
     }
     if (isCourseAdmin(match)) {
       setMergeAuthError(false);
-      setMergeAuthScopeError("Course Admins can't merge duplicate CETs — this needs an MF Admin (TD/CEM) or FA Admin.");
+      setMergeAuthScopeError("Course Admins can't merge duplicate CETs — this needs an MF Admin (TD/CEM) or Full Admin.");
       return;
     }
     if (isCoordinatorAdmin(match)) {
       setMergeAuthError(false);
-      setMergeAuthScopeError("MF Coordinators can't merge duplicate CETs — this needs an MF Admin (TD/CEM) or FA Admin.");
+      setMergeAuthScopeError("MF Coordinators can't merge duplicate CETs — this needs an MF Admin (TD/CEM) or Full Admin.");
       return;
     }
     setMergeAuthed(true);
@@ -5871,7 +5872,7 @@ function CoursesTab({ courses, saveCourses, adminSettings, adminLockouts, record
     }
     if (!isMasterAdmin(match)) {
       setDupAuthError(false);
-      setDupResultMsg("Only an FA Admin can remove duplicate courses.");
+      setDupResultMsg("Only a Full Admin can remove duplicate courses.");
       return;
     }
     setDupAuthed(true);
@@ -6903,7 +6904,7 @@ function buildCandidateHtml(task, coach, observations, proxyLogos = false) {
   </html>`;
 }
 
-function RapaTab({ educators, adminSettings, adminLockouts, recordAdminAttempt,
+function RapaTab({ session, educators, adminSettings, adminLockouts, recordAdminAttempt,
   rapaAssessments, saveRapaAssessments, rapaIncidents, saveRapaIncidents,
   rapaProposals, saveRapaProposals, rapaCatalogue, saveRapaCatalogue }) {
 
@@ -6920,7 +6921,7 @@ function RapaTab({ educators, adminSettings, adminLockouts, recordAdminAttempt,
 
   async function handleMasterAuth() {
     if (isLockedOut(adminLockouts, masterAuthName)) { setMasterAuthError(true); return; }
-    const { match } = await verifyAdmin(masterAuthName, masterAuthPin, "FA Admin tools");
+    const { match } = await verifyAdmin(masterAuthName, masterAuthPin, "Full Admin tools");
     if (!match || !isMasterAdmin(match)) {
       setMasterAuthError(true);
       return;
@@ -7012,7 +7013,12 @@ function RapaTab({ educators, adminSettings, adminLockouts, recordAdminAttempt,
   }
   function saveAssessment() {
     const record = { ...raForm, id: raEditingId || raForm.pendingId || uid(), updatedAt: new Date().toISOString() };
-    if ((record.execSignoff || "").trim() && record.status === "submitted") record.status = "approved";
+    if (masterAuthed) {
+      if ((record.execSignoff || "").trim() && record.status === "submitted") { record.status = "approved"; record.approvedBy = masterAuthMatch ? masterAuthMatch.name : ""; record.approvedAt = new Date().toISOString(); record.decision = "approved"; record.decidedAt = record.approvedAt; record.decisionSeen = false; }
+    } else if (record.status === "approved" || record.status === "returned") {
+      // An edit by anyone other than a Full Admin goes back for approval.
+      Object.assign(record, { status: "submitted", execSignoff: "", approvedBy: "", approvedAt: "", decision: "", decisionNote: "", decidedAt: "" });
+    }
     if (raEditingId) {
       saveRapaAssessments(rapaAssessments.map(a => a.id === raEditingId ? record : a));
     } else {
@@ -7145,17 +7151,26 @@ function RapaTab({ educators, adminSettings, adminLockouts, recordAdminAttempt,
       });
       saveRapaAssessments(rapaAssessments.map(a => a.id === src.id ? { ...a, hazards, updatedAt: new Date().toISOString() } : a));
     }
-    saveRapaProposals(rapaProposals.map(p => p.id === proposalId ? { ...p, status: "approved" } : p));
+    saveRapaProposals(rapaProposals.map(p => p.id === proposalId ? { ...p, status: "approved", decision: "approved", decidedAt: new Date().toISOString(), decisionBy: (masterAuthMatch && masterAuthMatch.name) || "Full Admin", decisionSeen: false } : p));
   }
   const raIsPending = (a) => a.status === "submitted" && !(a.execSignoff || "").trim();
   function approveAssessment(id) {
-    const who = (masterAuthMatch && masterAuthMatch.name) || "FA Admin";
+    const who = (masterAuthMatch && masterAuthMatch.name) || "Full Admin";
+    const now = new Date().toISOString();
     saveRapaAssessments(rapaAssessments.map(a => a.id === id
-      ? { ...a, status: "approved", execSignoff: (a.execSignoff || "").trim() || who, approvedBy: who, approvedAt: new Date().toISOString() }
+      ? { ...a, status: "approved", execSignoff: (a.execSignoff || "").trim() || who, approvedBy: who, approvedAt: now, decision: "approved", decisionNote: "", decidedAt: now, decisionSeen: false }
+      : a));
+  }
+  function returnAssessment(id) {
+    const note = window.prompt("Why is this being sent back? (the CET will see this)");
+    if (note === null) return;
+    const who = (masterAuthMatch && masterAuthMatch.name) || "Full Admin";
+    saveRapaAssessments(rapaAssessments.map(a => a.id === id
+      ? { ...a, status: "returned", execSignoff: "", approvedBy: "", approvedAt: "", decision: "returned", decisionNote: note.trim(), decidedAt: new Date().toISOString(), decisionBy: who, decisionSeen: false }
       : a));
   }
   function rejectProposal(proposalId) {
-    saveRapaProposals(rapaProposals.map(p => p.id === proposalId ? { ...p, status: "rejected" } : p));
+    saveRapaProposals(rapaProposals.map(p => p.id === proposalId ? { ...p, status: "rejected", decision: "rejected", decidedAt: new Date().toISOString(), decisionBy: (masterAuthMatch && masterAuthMatch.name) || "Full Admin", decisionSeen: false } : p));
   }
   function markEquipRestocked(incidentId) {
     saveRapaIncidents(rapaIncidents.map(i => i.id === incidentId ? { ...i, equipRestocked: true } : i));
@@ -7180,8 +7195,27 @@ function RapaTab({ educators, adminSettings, adminLockouts, recordAdminAttempt,
     { key: "admin", label: `Admin${pendingProposals.length > 0 ? ` (${pendingProposals.length})` : ""}` },
   ];
 
+  // Decisions on what this CET lodged (the server only returns their own records).
+  const cetUpdates = session && session.kind === "cet" ? [
+    ...rapaAssessments.filter(a => a.decision && !a.decisionSeen).map(a => ({ kind: "assessment", rec: a, title: a.session || "your risk assessment" })),
+    ...rapaProposals.filter(p => p.decision && !p.decisionSeen).map(p => ({ kind: "proposal", rec: p, title: p.name || "your hazard proposal" })),
+  ] : [];
+  function dismissUpdate(u) {
+    if (u.kind === "assessment") saveRapaAssessments(rapaAssessments.map(a => a.id === u.rec.id ? { ...a, decisionSeen: true } : a));
+    else saveRapaProposals(rapaProposals.map(p => p.id === u.rec.id ? { ...p, decisionSeen: true } : p));
+  }
   return (
     <div className="space-y-4">
+      {cetUpdates.map(u => (
+        <div key={u.kind + u.rec.id} className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2 text-sm ${u.rec.decision === "approved" ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-red-50 border-red-200 text-red-800"}`}>
+          <p>
+            <span className="font-semibold">{u.rec.decision === "approved" ? "Approved" : u.rec.decision === "returned" ? "Sent back for changes" : "Not approved"}:</span> {u.title}
+            {u.rec.decidedAt ? ` · ${new Date(u.rec.decidedAt).toLocaleDateString("en-GB")}` : ""}
+            {u.rec.decisionNote ? ` — ${u.rec.decisionNote}` : ""}
+          </p>
+          <button onClick={() => dismissUpdate(u)} className="text-xs font-semibold whitespace-nowrap underline">Dismiss</button>
+        </div>
+      ))}
       <div>
         <h2 className="text-xl font-bold text-slate-900">RAPA — Risk Assessment Process App</h2>
         <p className="text-sm text-slate-500">Session risk assessments, incident reporting, and the hazard catalogue used across CODA.</p>
@@ -7404,7 +7438,7 @@ function RapaTab({ educators, adminSettings, adminLockouts, recordAdminAttempt,
               {raFiltered.map(a => (
                 <div key={a.id} className="flex items-center justify-between gap-2 bg-slate-50 rounded-lg px-3 py-2">
                   <div>
-                    <p className="text-sm font-medium text-slate-800">{a.session || "(untitled session)"} {raIsPending(a) ? <span className="ml-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-amber-50 text-amber-700 border-amber-200">Awaiting approval</span> : a.status !== "draft" && <span className="ml-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200">Approved</span>}</p>
+                    <p className="text-sm font-medium text-slate-800">{a.session || "(untitled session)"} {a.status === "returned" ? <span className="ml-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-red-50 text-red-700 border-red-200">Sent back</span> : raIsPending(a) ? <span className="ml-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-amber-50 text-amber-700 border-amber-200">Awaiting approval</span> : a.status !== "draft" && <span className="ml-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200">Approved</span>}</p>
                     <p className="text-xs text-slate-500">{a.leadCetName} · {a.venue}{a.date ? ` · ${new Date(a.date).toLocaleDateString("en-GB")}` : ""} · {(a.hazards || []).length} hazard{(a.hazards || []).length === 1 ? "" : "s"}</p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -7599,7 +7633,7 @@ function RapaTab({ educators, adminSettings, adminLockouts, recordAdminAttempt,
           {!masterAuthed ? (
             <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
               <p className="text-sm font-semibold text-slate-800">Executive Manager Access</p>
-              <p className="text-xs text-slate-500">Enter an FA Admin name and PIN to review proposals, incidents, assessments, and the hazard catalogue.</p>
+              <p className="text-xs text-slate-500">Enter a Full Admin name and PIN to review proposals, incidents, assessments, and the hazard catalogue.</p>
               <div className="grid sm:grid-cols-2 gap-2">
                 <input value={masterAuthName} onChange={e => { setMasterAuthName(e.target.value); setMasterAuthError(false); }} placeholder="Admin name" className={`border rounded-lg px-3 py-2 text-sm ${masterAuthError ? "border-red-400" : "border-slate-300"}`} />
                 <input type="password" inputMode="numeric" maxLength={6} value={masterAuthPin}
@@ -7612,7 +7646,7 @@ function RapaTab({ educators, adminSettings, adminLockouts, recordAdminAttempt,
                 <p className="text-xs text-red-600">
                   {isLockedOut(adminLockouts, masterAuthName)
                     ? `Too many incorrect attempts — locked for ${lockoutRemainingMinutes(adminLockouts, masterAuthName)} more minute${lockoutRemainingMinutes(adminLockouts, masterAuthName) === 1 ? "" : "s"}.`
-                    : "Incorrect admin name or PIN, or not an FA Admin."}
+                    : "Incorrect admin name or PIN, or not a Full Admin."}
                 </p>
               )}
             </div>
@@ -7653,6 +7687,7 @@ function RapaTab({ educators, adminSettings, adminLockouts, recordAdminAttempt,
                     <div className="flex gap-3 shrink-0">
                       <button onClick={() => openAssessment(a)} className="text-xs font-semibold text-indigo-600 hover:text-indigo-700">Open</button>
                       <button onClick={() => approveAssessment(a.id)} className="text-xs font-semibold text-emerald-700 hover:text-emerald-800">Approve</button>
+                      <button onClick={() => returnAssessment(a.id)} className="text-xs font-semibold text-red-600 hover:text-red-700">Send back</button>
                     </div>
                   </div>
                 ))}
@@ -8061,7 +8096,7 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
 
       {adminAuthFor === "assessors" && (
         <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 space-y-2">
-          <p className="text-xs text-indigo-700">Managing assessors needs an MF Admin (TD/CEM), MF Coordinator, or FA Admin name and PIN. An MF Admin (TD/CEM) or MF Coordinator manages assessors for their own Member Federation only.</p>
+          <p className="text-xs text-indigo-700">Managing assessors needs an MF Admin (TD/CEM), MF Coordinator, or Full Admin name and PIN. An MF Admin (TD/CEM) or MF Coordinator manages assessors for their own Member Federation only.</p>
           <div className="grid sm:grid-cols-2 gap-2">
             <input value={adminAuthName} onChange={e => { setAdminAuthName(e.target.value); setAdminAuthError(false); }} placeholder="Admin name"
               className={`border rounded-lg px-3 py-2 text-sm ${adminAuthError ? "border-red-400" : "border-indigo-300"}`} />
@@ -8414,7 +8449,7 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
         </div>
         {adminAuthFor === "export" && (
           <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 space-y-2">
-            <p className="text-xs text-indigo-700">Exporting needs an MF Admin (TD/CEM), MF Coordinator, or FA Admin name and PIN. An MF Admin (TD/CEM) or MF Coordinator's export is limited to their own Member Federation.</p>
+            <p className="text-xs text-indigo-700">Exporting needs an MF Admin (TD/CEM), MF Coordinator, or Full Admin name and PIN. An MF Admin (TD/CEM) or MF Coordinator's export is limited to their own Member Federation.</p>
             <div className="grid sm:grid-cols-2 gap-2">
               <input value={adminAuthName} onChange={e => { setAdminAuthName(e.target.value); setAdminAuthError(false); }} placeholder="Admin name"
                 className={`border rounded-lg px-3 py-2 text-sm ${adminAuthError ? "border-red-400" : "border-indigo-300"}`} />
@@ -8516,7 +8551,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
     }
     if (!isMasterAdmin(match)) {
       setDupTaskAuthError(false);
-      setDupTaskScopeError("Only an FA Admin can merge Coaches Progress records — they aren't tagged to a Member Federation.");
+      setDupTaskScopeError("Only a Full Admin can merge Coaches Progress records — they aren't tagged to a Member Federation.");
       return;
     }
     setDupTaskAuthed(true);
@@ -10150,7 +10185,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
             </div>
             {!nycRepairAuthed ? (
               <div className="space-y-2 pt-1">
-                <p className="text-xs text-red-700">Enter an FA Admin name and PIN to repair these.</p>
+                <p className="text-xs text-red-700">Enter a Full Admin name and PIN to repair these.</p>
                 <div className="grid sm:grid-cols-2 gap-2">
                   <input value={nycRepairAuthName} onChange={e => { setNycRepairAuthName(e.target.value); setNycRepairAuthError(false); }} placeholder="Admin name"
                     className={`border rounded-lg px-3 py-2 text-sm ${nycRepairAuthError ? "border-red-400" : "border-red-300"}`} />
@@ -10164,7 +10199,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                   <p className="text-xs text-red-600">
                     {isLockedOut(adminLockouts, nycRepairAuthName)
                       ? `Too many incorrect attempts — locked for ${lockoutRemainingMinutes(adminLockouts, nycRepairAuthName)} more minute${lockoutRemainingMinutes(adminLockouts, nycRepairAuthName) === 1 ? "" : "s"}.`
-                      : "Incorrect admin name or PIN, or not an FA Admin."}
+                      : "Incorrect admin name or PIN, or not a Full Admin."}
                   </p>
                 )}
               </div>
@@ -11120,7 +11155,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                                                       <p className="text-[10px] font-semibold text-violet-600">{block}{locked ? " (locked)" : ""}</p>
                                                       {locked && (
                                                         <button onClick={() => requestReopenBlock(t, block)} className="text-[10px] font-semibold text-violet-500 hover:text-violet-700 flex items-center gap-0.5">
-                                                          <Lock className="w-2.5 h-2.5" /> Reopen (FA Admin)
+                                                          <Lock className="w-2.5 h-2.5" /> Reopen (Full Admin)
                                                         </button>
                                                       )}
                                                     </div>
@@ -11190,9 +11225,9 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                                               )}
                                               {reopenAuthForTaskBlock && reopenAuthForTaskBlock.taskId === t.id && (
                                                 <div className="border-t border-violet-200 pt-2 space-y-1.5">
-                                                  <p className="text-[10px] text-violet-700">Reopening {reopenAuthForTaskBlock.block} needs an FA Admin name and PIN.</p>
+                                                  <p className="text-[10px] text-violet-700">Reopening {reopenAuthForTaskBlock.block} needs a Full Admin name and PIN.</p>
                                                   <div className="flex gap-1.5">
-                                                    <input value={progressAuthName} onChange={e => { setProgressAuthName(e.target.value); setProgressAuthError(false); }} placeholder="FA Admin name"
+                                                    <input value={progressAuthName} onChange={e => { setProgressAuthName(e.target.value); setProgressAuthError(false); }} placeholder="Full Admin name"
                                                       className={`flex-1 border rounded-lg px-2 py-1.5 text-xs ${progressAuthError ? "border-red-400" : "border-violet-300"}`} />
                                                     <input type="password" inputMode="numeric" maxLength={6} value={progressAuthPin}
                                                       onChange={e => { setProgressAuthPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setProgressAuthError(false); }}
@@ -11205,7 +11240,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                                                     <p className="text-[10px] text-red-600">
                                                       {isLockedOut(adminLockouts, progressAuthName)
                                                         ? `Too many incorrect attempts — locked for ${lockoutRemainingMinutes(adminLockouts, progressAuthName)} more minute${lockoutRemainingMinutes(adminLockouts, progressAuthName) === 1 ? "" : "s"}.`
-                                                        : "Incorrect admin name or PIN, or this admin isn't an FA Admin."}
+                                                        : "Incorrect admin name or PIN, or this admin isn't a Full Admin."}
                                                     </p>
                                                   )}
                                                 </div>
@@ -13680,7 +13715,7 @@ function ReportView({ observations, reportId, coaches, onBack, onEditDraft, onSu
         return;
       }
       if (!adminHasCourseAccess(match, obs.courseNumber, obs.memberFederation)) {
-        setReopenError("You don't have access to reopen this report — check with an MF Admin (TD/CEM) or FA Admin for your federation.");
+        setReopenError("You don't have access to reopen this report — check with an MF Admin (TD/CEM) or Full Admin for your federation.");
         setReopening(false);
         return;
       }
@@ -14594,7 +14629,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
     if (!name) { setSessionHostError("Enter the name of the admin to make Session Host."); return; }
     const targetAdmin = adminSettings.admins.find(a => a.name.trim().toLowerCase() === name.trim().toLowerCase());
     if (!targetAdmin) { setSessionHostError("That name doesn't match any admin currently on file."); return; }
-    if (!isMasterAdmin(targetAdmin)) { setSessionHostError("Session Host can only be an FA Admin."); return; }
+    if (!isMasterAdmin(targetAdmin)) { setSessionHostError("Session Host can only be a Full Admin."); return; }
     if (!(await commitAdminSettings({ ...adminSettings, sessionHostName: targetAdmin.name }))) return;
     setSessionHostError("");
     setSessionHostSuccess(true);
@@ -14750,7 +14785,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
     if (!target) return { ok: false, reason: "Admin not found." };
     if (adminTier(target) === "master") {
       const masterCount = adminSettings.admins.filter(a => adminTier(a) === "master").length;
-      if (masterCount <= 1) return { ok: false, reason: "This is the last FA Admin — add another Master before removing this one." };
+      if (masterCount <= 1) return { ok: false, reason: "This is the last Full Admin — add another Master before removing this one." };
     }
     if (iAmMaster) return { ok: true };
     // Same rule the server enforces: every federation the target belongs to must be one of the MF Admin's own.
@@ -14804,7 +14839,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
   async function handleAddAdmin() {
     const iAmLead = adminTier(signedInAdminMatch) === "lead";
     if (!iAmMaster && !iAmLead) {
-      setAddAdminError("Only an FA Admin or MF Admin (TD/CEM) can add admins.");
+      setAddAdminError("Only a Full Admin or MF Admin (TD/CEM) can add admins.");
       return;
     }
     // A MF Admin's role picker is hidden entirely (they only ever add
@@ -14814,7 +14849,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
     const effectiveRole = iAmLead ? (newAdminRole === "coordinator" ? "coordinator" : "course") : newAdminRole;
     const name = newAdminName.trim();
     if (adminSettings.admins.length >= maxAdmins) {
-      setAddAdminError(`Only ${maxAdmins} admin${maxAdmins === 1 ? "" : "s"} allowed — an FA Admin can raise this limit in settings below.`);
+      setAddAdminError(`Only ${maxAdmins} admin${maxAdmins === 1 ? "" : "s"} allowed — a Full Admin can raise this limit in settings below.`);
       return;
     }
     if (!name) {
@@ -15033,7 +15068,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
               {!iAmMaster && (
                 <p className="text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2">
                   {iAmLead
-                    ? "You're an MF Admin (TD/CEM) — Clear History, Remove All CETs, Reopen Report, Merge Duplicate CETs, and PDF export below are scoped to your Member Federation(s) only. You can also add Course Admins and one MF Coordinator for your federation. Data export/import and Coach-related admin actions are FA Admin only."
+                    ? "You're an MF Admin (TD/CEM) — Clear History, Remove All CETs, Reopen Report, Merge Duplicate CETs, and PDF export below are scoped to your Member Federation(s) only. You can also add Course Admins and one MF Coordinator for your federation. Data export/import and Coach-related admin actions are Full Admin only."
                     : iAmCoordinator
                     ? "You're an MF Coordinator — Reopen Report, PDF export, RAPA assessor management, and the Bin below are scoped to your Member Federation only. Unlike an MF Admin (TD/CEM), you can't Clear History, Remove All CETs, Merge Duplicate CETs, or add/remove other admins."
                     : "You're a Course Admin — Reopen Report and PDF export below are scoped to your assigned course number(s) only. Clear History, Remove All CETs, Merge Duplicates, Data export/import, and Coach-related admin actions are not available at this level."}
@@ -15143,7 +15178,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
               <div className="border-t border-slate-100 pt-3">
                 <p className="text-sm font-semibold text-slate-800 mb-1">Admins</p>
                 <p className="text-xs text-slate-500 mb-2">
-                  Maximum {maxAdmins} admin{maxAdmins === 1 ? "" : "s"}, each with their own individual PIN. FA Admins and FIFA CEs always have FIFA CE access; other admins only when switched on.
+                  Maximum {maxAdmins} admin{maxAdmins === 1 ? "" : "s"}, each with their own individual PIN. Full Admins and FIFA CEs always have FIFA CE access; other admins only when switched on.
                   {" "}Session Host: <strong>{adminSettings.sessionHostName || "—"}</strong>.
                 </p>
                 <div className="flex flex-wrap gap-2 mb-2">
@@ -15152,7 +15187,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                     {(i === 0 || adminGroupKey(arr[i - 1]) !== adminGroupKey(a)) && (() => {
                       const g = adminGroupKey(a);
                       const mf = MEMBER_FEDERATIONS.find(m => m.key === g);
-                      const label = g === "master" ? "FA Admins" : g === "fifa" ? "FIFA CEs" : g === "FA" ? "FA · multiple MFs" : (mf ? mf.key : "No federation");
+                      const label = g === "master" ? "Full Admins" : g === "fifa" ? "FIFA CEs" : g === "FA" ? "FA · multiple MFs" : (mf ? mf.key : "No federation");
                       const color = mf ? mf.color : "#475569";
                       return (
                         <div className="w-full mt-1">
@@ -15190,7 +15225,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                         </>
                         : a.role === "fifa"
                         ? <span className="text-[10px] font-bold" style={{ color: ROLE_STYLE.fifa.c }}>{ROLE_STYLE.fifa.sym} FIFA CE (FIFA CE only)</span>
-                        : <span className="text-[10px] font-bold" style={{ color: ROLE_STYLE.master.c }}>{ROLE_STYLE.master.sym} FA Admin</span>}
+                        : <span className="text-[10px] font-bold" style={{ color: ROLE_STYLE.master.c }}>{ROLE_STYLE.master.sym} Full Admin</span>}
                       {iAmMaster && (
                         <button onClick={() => editAlertEmail(a.name)}
                           title="Email address that receives lockout warnings"
@@ -15336,7 +15371,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                   </div>
                 )}
                 {!canManageAdmins ? (
-                  <p className="text-xs text-slate-500">Only an FA Admin or MF Admin (TD/CEM) can add or manage admins.</p>
+                  <p className="text-xs text-slate-500">Only a Full Admin or MF Admin (TD/CEM) can add or manage admins.</p>
                 ) : adminSettings.admins.length < maxAdmins ? (
                   <div className="space-y-2">
                     {(() => {
@@ -15384,7 +15419,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                         <button onClick={() => { setNewAdminRole("master"); setNewAdminMfSelection([]); setAddAdminError(""); }} type="button"
                           {...roleBtnProps("master", newAdminRole === "master", false)}>
                           
-                          {ROLE_STYLE.master.sym} FA Admin{newAdminRole === "master" ? " \u2713" : ""}
+                          {ROLE_STYLE.master.sym} Full Admin{newAdminRole === "master" ? " \u2713" : ""}
                         </button>
                         <button onClick={() => { setNewAdminRole("lead"); setAddAdminError(""); }} type="button"
                           {...roleBtnProps("lead", newAdminRole === "lead", false)}>
@@ -15620,7 +15655,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
 
               {iAmMaster && (
                 <div className="border-t border-slate-100 pt-3">
-                  <p className="text-sm font-semibold text-slate-800 mb-1">Admin Slots (FA Admin only)</p>
+                  <p className="text-sm font-semibold text-slate-800 mb-1">Admin Slots (Full Admin only)</p>
                   <p className="text-xs text-slate-500 mb-2">Set how many admin slots this app allows in total (currently {maxAdmins}).</p>
                   <div className="flex items-center gap-2 mb-1">
                     <input type="number" min="1" value={maxAdminsInput}
@@ -15643,7 +15678,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                   <div className="border-t border-slate-100 pt-3">
                     <p className="text-sm font-semibold text-slate-800 mb-1">Slots per Member Federation</p>
                     <p className="text-xs text-slate-500 mb-2">
-                      {iAmMaster ? "As FA Admin you can change every slot count."
+                      {iAmMaster ? "As Full Admin you can change every slot count."
                         : iAmLead ? "As MF Admin (TD/CEM) you can change MF Coordinator and Course Admin slots for your federation."
                         : "As MF Coordinator you can change Course Admin slots for your federation."}
                       {" "}The total admin slots limit above still applies.
@@ -15689,7 +15724,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
 
               {iAmMaster && (
                 <div className="border-t border-slate-100 pt-3">
-                  <p className="text-sm font-semibold text-slate-800 mb-1">Full PIN Reset (FA Admin only)</p>
+                  <p className="text-sm font-semibold text-slate-800 mb-1">Full PIN Reset (Full Admin only)</p>
                   <p className="text-xs text-slate-500 mb-2">Sets this same PIN for every admin on the list at once — use if a PIN's been forgotten or you want to start fresh.</p>
                   <div className="grid sm:grid-cols-2 gap-2 mb-2">
                     <input type="password" inputMode="numeric" maxLength={6} value={resetAllPin}

@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 const NS = { "Cache-Control": "no-store" };
 const deny = (status, error) => NextResponse.json({ error }, { status, headers: NS });
 
-// FA Admins and MF Admins issue or reset a CET's 6-digit PIN. Body: { name, pin (the admin's own),
+// Full Admins and MF Admins issue or reset a CET's 6-digit PIN. Body: { name, pin (the admin's own),
 // cetId, cetName, action: "list" | "set" }. "set" generates a random PIN and returns it ONCE; only
 // a salted hash is stored. "list" says which CETs have a PIN (never the PINs).
 export async function POST(request) {
@@ -17,7 +17,7 @@ export async function POST(request) {
   try {
     const a = await authenticate(b.name, b.pin, "", clientIp(request));
     if (a.error) return deny(a.status, a.error);
-    if (!["master", "lead"].includes(a.admin.role)) return deny(403, "Only an FA Admin or MF Admin can issue CET PINs.");
+    if (!["master", "lead"].includes(a.admin.role)) return deny(403, "Only a Full Admin or MF Admin can issue CET PINs.");
     const sb = adminClient();
     const pins = await loadCetPins(sb);
     if (b.action === "list") return NextResponse.json({ hasPin: Object.keys(pins) }, { headers: NS });
