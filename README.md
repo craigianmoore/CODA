@@ -155,9 +155,9 @@ anyone can change their own PIN).
 
 Needs `SUPABASE_SERVICE_ROLE_KEY` (already required for FIFA CE). Optional:
 
-- `SUPPORT_ACCESS_KEY` - the recovery PIN that signs in as FA Admin. Still works with the
-  old `NEXT_PUBLIC_SUPPORT_ACCESS_KEY` name; prefer the new name so it is not exposed to
-  the browser.
+- `SUPPORT_ACCESS_KEY` - the recovery passphrase (long, letters/numbers/symbols) that signs in as a
+  master admin via "Recovery sign-in". Server-only: store it as a Secret in Vercel and never use a
+  `NEXT_PUBLIC_` name, which would expose it to the browser.
 - `CODA_BOOTSTRAP_ADMIN_NAME` / `CODA_BOOTSTRAP_ADMIN_PIN` - only used if no admin
   settings have ever been saved, to seed the first FA Admin.
 
