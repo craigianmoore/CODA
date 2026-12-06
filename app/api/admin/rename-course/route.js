@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { logActivity } from "../../../../lib/admin/activityLog";
-import { adminClient, authenticate, sameOrigin } from "../../../../lib/admin/server";
+import { adminClient, authenticate, clientIp, sameOrigin } from "../../../../lib/admin/server";
 import { renameCourse } from "../../../../lib/admin/renameCourse";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,7 @@ export async function POST(request) {
   let body = {};
   try { body = await request.json(); } catch {}
   try {
-    const a = await authenticate(body.name, body.pin);
+    const a = await authenticate(body.name, body.pin, "", clientIp(request));
     if (a.error) return NextResponse.json({ error: a.error }, { status: a.status, headers: NS });
     const r = await renameCourse(adminClient(), a.admin, body.courseNumber, body.newCourseNumber);
     if (r.error) return NextResponse.json({ error: r.error }, { status: r.status, headers: NS });
