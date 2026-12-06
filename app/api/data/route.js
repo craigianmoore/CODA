@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminClient, kvGet, kvSet, sameOrigin } from "../../../lib/admin/server";
 import { getSession } from "../../../lib/auth/session";
+import { SCOPED_TABLES, scopeFor, rowVisible } from "../../../lib/auth/scope";
 
 export const dynamic = "force-dynamic";
 const NS = { "Cache-Control": "no-store" };
@@ -40,19 +41,31 @@ export async function POST(request) {
     }
     const table = String(b.table || "");
     if (!TABLES.has(table)) return deny(403, "Not allowed.");
+    const scope = SCOPED_TABLES.has(table) ? await scopeFor(s) : null;
+    const visible = (rows) => (scope ? (rows || []).filter((r) => rowVisible(scope, table, r.data)) : rows || []);
     if (b.op === "list") {
       const { data, error } = await sb.from(table).select("id, data");
       if (error) throw error;
-      return NextResponse.json({ rows: data || [] }, { headers: NS });
+      return NextResponse.json({ rows: visible(data) }, { headers: NS });
     }
     if (b.op === "get") {
       const ids = Array.isArray(b.ids) ? b.ids.map(String).slice(0, 200) : [];
       const { data, error } = await sb.from(table).select("id, data").in("id", ids);
       if (error) throw error;
-      return NextResponse.json({ rows: data || [] }, { headers: NS });
+      return NextResponse.json({ rows: visible(data) }, { headers: NS });
     }
     if (b.op === "upsert" || b.op === "remove") {
       if (ADMIN_ONLY_WRITE_TABLES.has(table) && !isAdmin) return deny(403, "Admins only.");
+      // Writes must stay inside what the caller may see: both the record being
+      // replaced and the one being saved. (CET course-progress writes are left open
+      // because the app records them for candidates on courses a CET is running.)
+      const guard = scope && !(table === "completed_tasks" && s.kind === "cet");
+      if (guard) {
+        const id = String(b.op === "upsert" ? (b.item && b.item.id) || "" : b.id || "");
+        const { data: cur } = await sb.from(table).select("id, data").eq("id", id).maybeSingle();
+        if (cur && !rowVisible(scope, table, cur.data)) return deny(403, "Not allowed.");
+        if (b.op === "upsert" && !rowVisible(scope, table, b.item)) return deny(403, "Not allowed.");
+      }
       if (b.op === "upsert") {
         const item = b.item;
         if (!item || typeof item !== "object" || !item.id) return deny(400, "Bad record.");
