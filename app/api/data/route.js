@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminClient, kvGet, kvSet, sameOrigin } from "../../../lib/admin/server";
 import { getSession } from "../../../lib/auth/session";
-import { SCOPED_TABLES, scopeFor, rowVisible } from "../../../lib/auth/scope";
+import { SCOPED_TABLES, scopeFor, rowVisible, loadScopeContext } from "../../../lib/auth/scope";
 
 export const dynamic = "force-dynamic";
 const NS = { "Cache-Control": "no-store" };
@@ -42,7 +42,8 @@ export async function POST(request) {
     const table = String(b.table || "");
     if (!TABLES.has(table)) return deny(403, "Not allowed.");
     const scope = SCOPED_TABLES.has(table) ? await scopeFor(s) : null;
-    const visible = (rows) => (scope ? (rows || []).filter((r) => rowVisible(scope, table, r.data)) : rows || []);
+    if (scope) await loadScopeContext(sb, scope, table);
+    const visible = (rows) => (scope ? (rows || []).filter((r) => rowVisible(scope, table, { ...r.data, id: r.id })) : rows || []);
     if (b.op === "list") {
       const { data, error } = await sb.from(table).select("id, data");
       if (error) throw error;
@@ -63,8 +64,11 @@ export async function POST(request) {
       if (guard) {
         const id = String(b.op === "upsert" ? (b.item && b.item.id) || "" : b.id || "");
         const { data: cur } = await sb.from(table).select("id, data").eq("id", id).maybeSingle();
-        if (cur && !rowVisible(scope, table, cur.data)) return deny(403, "Not allowed.");
-        if (b.op === "upsert" && !rowVisible(scope, table, b.item)) return deny(403, "Not allowed.");
+        if (cur && !rowVisible(scope, table, { ...cur.data, id: cur.id })) return deny(403, "Not allowed.");
+        // A new record is judged on what is saved, except coaches, and except for CETs
+        // outside observations (their name fields may legitimately be blank on a draft).
+        const skipItem = table === "coaches" || (s.kind === "cet" && table !== "observations");
+        if (b.op === "upsert" && !skipItem && !rowVisible(scope, table, b.item)) return deny(403, "Not allowed.");
       }
       if (b.op === "upsert") {
         const item = b.item;
