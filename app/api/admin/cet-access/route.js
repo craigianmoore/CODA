@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { logActivity } from "../../../../lib/admin/activityLog";
-import { adminClient, authenticate, sameOrigin } from "../../../../lib/admin/server";
+import { adminClient, authenticate, clientIp, sameOrigin } from "../../../../lib/admin/server";
 import { getSession } from "../../../../lib/auth/session";
 import { loadCetAccess, saveCetAccess, loadCourseMfMap, applyCetAccessChange } from "../../../../lib/admin/cetAccess";
 
@@ -32,7 +32,7 @@ export async function POST(request) {
   let body = {};
   try { body = await request.json(); } catch {}
   try {
-    const a = await authenticate(body.name, body.pin);
+    const a = await authenticate(body.name, body.pin, "", clientIp(request));
     if (a.error) return NextResponse.json({ error: a.error }, { status: a.status, headers: NS });
     const sb = adminClient();
     const all = await loadCetAccess(sb);

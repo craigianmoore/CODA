@@ -13,7 +13,7 @@ export async function POST(request) {
   let body = {};
   try { body = await request.json(); } catch {}
   try {
-    const r = await verifyCredentials(body.name, body.pin);
+    const r = await verifyCredentials(body.name, body.pin, (request.headers.get("x-forwarded-for") || "").split(",")[0].trim());
     if (r.error) return NextResponse.json({ error: r.error }, { status: r.status, headers: { "Cache-Control": "no-store" } });
     const res = NextResponse.json({ ok: true, name: r.admin.name }, { headers: { "Cache-Control": "no-store" } });
     res.cookies.set(FIFA_COOKIE, makeSessionToken(r.admin), cookieOptions());

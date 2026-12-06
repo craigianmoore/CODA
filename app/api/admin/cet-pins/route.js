@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { logActivity } from "../../../../lib/admin/activityLog";
-import { adminClient, authenticate, sameOrigin } from "../../../../lib/admin/server";
+import { adminClient, authenticate, clientIp, sameOrigin } from "../../../../lib/admin/server";
 import { loadCetPins, saveCetPins, hashPin, randomPin } from "../../../../lib/auth/session";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ export async function POST(request) {
   let b = {};
   try { b = await request.json(); } catch {}
   try {
-    const a = await authenticate(b.name, b.pin);
+    const a = await authenticate(b.name, b.pin, "", clientIp(request));
     if (a.error) return deny(a.status, a.error);
     if (!["master", "lead"].includes(a.admin.role)) return deny(403, "Only an FA Admin or MF Admin can issue CET PINs.");
     const sb = adminClient();

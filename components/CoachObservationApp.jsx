@@ -1479,7 +1479,7 @@ async function loadAdminDirectory() {
   } catch (e) { return null; }
 }
 // Saves an admin-list change. The server re-checks who is asking and whether
-// they may make this change. `pins` holds only NEW 4-digit PINs (lower-cased
+// they may make this change. `pins` holds only NEW 6-digit PINs (lower-cased
 // name -> PIN); existing PINs never come back to the browser.
 async function postAdminSettings(creds, settings, pins) {
   const res = await fetch("/api/admin/settings", {
@@ -3058,6 +3058,7 @@ function sessionFromServer(m) {
     assignedCourseNumbers: m.assignedCourseNumbers || [],
     coordinatorMfs: m.coordinatorMfs || [],
     fifaMentoring: m.fifaMentoring === true,
+    weakPin: m.weakPin === true,
   };
 }
 
@@ -3150,8 +3151,8 @@ function SignInGate({ educators, adminSettings, adminLockouts, recordAdminAttemp
             </div>
             <div>
               <label className="text-xs font-medium text-slate-500 mb-1.5 block">PIN</label>
-              <input type="password" inputMode="numeric" maxLength={4} value={adminPin}
-                onChange={e => { setAdminPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setError(""); }}
+              <input type="password" inputMode="numeric" maxLength={6} value={adminPin}
+                onChange={e => { setAdminPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }}
                 onKeyDown={e => { if (e.key === "Enter") signInAsAdmin(); }}
                 className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-center tracking-widest" />
             </div>
@@ -3243,6 +3244,11 @@ function Header({ tab, setTab, viewMode, onViewModeChange, fontScale, onFontScal
             </div>
           )}
         </div>
+        {session && session.kind === "admin" && session.weakPin && (
+          <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <b>Your admin PIN is only 4 digits.</b> Please change it to 6 digits: open <b>Admin</b>, unlock with your current PIN, then use <b>Change Your PIN</b>. After you change it and sign in again, this notice goes away.
+          </div>
+        )}
         <nav className="flex items-center gap-2 pb-2 -mb-px">
           <div className="flex items-center flex-wrap gap-x-0.5 flex-1 min-w-0">
           {visibleItems.map(it => {
@@ -4144,8 +4150,8 @@ function RemoveAllBar({ label, count, onClear, warningText, adminSettings, admin
           <div className="pl-6 grid sm:grid-cols-2 gap-2">
             <input value={adminName} onChange={e => { setAdminName(e.target.value); setClearError(false); }} placeholder="Admin name"
               className={`border rounded-lg px-3 py-2 text-sm ${clearError ? "border-red-400" : "border-red-200"}`} />
-            <input type="password" inputMode="numeric" maxLength={4} value={pin}
-              onChange={e => { setPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setClearError(false); }}
+            <input type="password" inputMode="numeric" maxLength={6} value={pin}
+              onChange={e => { setPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setClearError(false); }}
               onKeyDown={e => { if (e.key === "Enter") handleConfirmClear(); }} placeholder="Admin PIN"
               className={`border rounded-lg px-3 py-2 text-sm text-center tracking-widest ${clearError ? "border-red-400" : "border-red-200"}`} />
           </div>
@@ -4674,8 +4680,8 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
           <div className="grid sm:grid-cols-2 gap-2">
             <input value={backfillAuthName} onChange={e => { setBackfillAuthName(e.target.value); setBackfillAuthError(false); }} placeholder="Admin name"
               className={`border rounded-lg px-3 py-2 text-sm ${backfillAuthError ? "border-red-400" : "border-indigo-300"}`} />
-            <input type="password" inputMode="numeric" maxLength={4} value={backfillAuthPin}
-              onChange={e => { setBackfillAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setBackfillAuthError(false); }}
+            <input type="password" inputMode="numeric" maxLength={6} value={backfillAuthPin}
+              onChange={e => { setBackfillAuthPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setBackfillAuthError(false); }}
               onKeyDown={e => { if (e.key === "Enter") handleBackfillAuth(); }} placeholder="Admin PIN"
               className={`border rounded-lg px-3 py-2 text-sm text-center tracking-widest ${backfillAuthError ? "border-red-400" : "border-indigo-300"}`} />
           </div>
@@ -4704,8 +4710,8 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
               <div className="grid sm:grid-cols-2 gap-2">
                 <input value={mergeAuthName} onChange={e => { setMergeAuthName(e.target.value); setMergeAuthError(false); }} placeholder="Admin name"
                   className={`border rounded-lg px-3 py-2 text-sm ${mergeAuthError ? "border-red-400" : "border-amber-300"}`} />
-                <input type="password" inputMode="numeric" maxLength={4} value={mergeAuthPin}
-                  onChange={e => { setMergeAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setMergeAuthError(false); }} placeholder="Admin PIN"
+                <input type="password" inputMode="numeric" maxLength={6} value={mergeAuthPin}
+                  onChange={e => { setMergeAuthPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setMergeAuthError(false); }} placeholder="Admin PIN"
                     onKeyDown={e => { if (e.key === "Enter") handleMergeAuth(); }}
                   className={`border rounded-lg px-3 py-2 text-sm text-center tracking-widest ${mergeAuthError ? "border-red-400" : "border-amber-300"}`} />
               </div>
@@ -5456,8 +5462,8 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
               <div className="grid sm:grid-cols-2 gap-2">
                 <input value={mergeAuthName} onChange={e => { setMergeAuthName(e.target.value); setMergeAuthError(false); }} placeholder="Admin name"
                   className={`border rounded-lg px-3 py-2 text-sm ${mergeAuthError ? "border-red-400" : "border-amber-300"}`} />
-                <input type="password" inputMode="numeric" maxLength={4} value={mergeAuthPin}
-                  onChange={e => { setMergeAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setMergeAuthError(false); }} placeholder="Admin PIN"
+                <input type="password" inputMode="numeric" maxLength={6} value={mergeAuthPin}
+                  onChange={e => { setMergeAuthPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setMergeAuthError(false); }} placeholder="Admin PIN"
                     onKeyDown={e => { if (e.key === "Enter") handleMergeAuth(); }}
                   className={`border rounded-lg px-3 py-2 text-sm text-center tracking-widest ${mergeAuthError ? "border-red-400" : "border-amber-300"}`} />
               </div>
@@ -5735,8 +5741,8 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                           <p className="text-[11px] text-slate-500">A CET sees no course data until you grant it. Tick a federation for every course in it, or pick individual course numbers.</p>
                           {!accessCreds && (
                             <div className="flex items-center gap-2">
-                              <input type="password" inputMode="numeric" maxLength={4} value={accessPin}
-                                onChange={e => { setAccessPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setAccessError(""); }}
+                              <input type="password" inputMode="numeric" maxLength={6} value={accessPin}
+                                onChange={e => { setAccessPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setAccessError(""); }}
                                 onKeyDown={e => { if (e.key === "Enter") unlockAccess(); }}
                                 placeholder="Your PIN" className="w-28 border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-center tracking-widest" />
                               <button onClick={unlockAccess} disabled={accessBusy || accessPin.length < 4} className="text-xs font-semibold text-violet-600 hover:text-violet-700 disabled:opacity-40">Unlock</button>
@@ -6056,8 +6062,8 @@ function CoursesTab({ courses, saveCourses, adminSettings, adminLockouts, record
               <div className="grid sm:grid-cols-2 gap-2">
                 <input value={dupAuthName} onChange={e => { setDupAuthName(e.target.value); setDupAuthError(false); }} placeholder="Admin name"
                   className={`border rounded-lg px-3 py-2 text-sm ${dupAuthError ? "border-red-400" : "border-amber-300"}`} />
-                <input type="password" inputMode="numeric" maxLength={4} value={dupAuthPin}
-                  onChange={e => { setDupAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setDupAuthError(false); }}
+                <input type="password" inputMode="numeric" maxLength={6} value={dupAuthPin}
+                  onChange={e => { setDupAuthPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setDupAuthError(false); }}
                   onKeyDown={e => { if (e.key === "Enter") handleDupAuth(); }} placeholder="Admin PIN"
                   className={`border rounded-lg px-3 py-2 text-sm text-center tracking-widest ${dupAuthError ? "border-red-400" : "border-amber-300"}`} />
               </div>
@@ -6130,8 +6136,8 @@ function CoursesTab({ courses, saveCourses, adminSettings, adminLockouts, record
           <div className="grid sm:grid-cols-2 gap-2">
             <input value={exportAdminName} onChange={e => { setExportAdminName(e.target.value); setExportError(false); }} placeholder="Admin name"
               className={`border rounded-lg px-3 py-2 text-sm ${exportError ? "border-red-400" : "border-slate-300"}`} />
-            <input type="password" inputMode="numeric" maxLength={4} value={exportPin}
-              onChange={e => { setExportPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setExportError(false); }} placeholder="Admin PIN"
+            <input type="password" inputMode="numeric" maxLength={6} value={exportPin}
+              onChange={e => { setExportPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setExportError(false); }} placeholder="Admin PIN"
                 onKeyDown={e => { if (e.key === "Enter") handleConfirmExport(); }}
               className={`border rounded-lg px-3 py-2 text-sm text-center tracking-widest ${exportError ? "border-red-400" : "border-slate-300"}`} />
           </div>
@@ -7558,8 +7564,8 @@ function RapaTab({ educators, adminSettings, adminLockouts, recordAdminAttempt,
               <p className="text-xs text-slate-500">Enter an FA Admin name and PIN to review proposals, incidents, assessments, and the hazard catalogue.</p>
               <div className="grid sm:grid-cols-2 gap-2">
                 <input value={masterAuthName} onChange={e => { setMasterAuthName(e.target.value); setMasterAuthError(false); }} placeholder="Admin name" className={`border rounded-lg px-3 py-2 text-sm ${masterAuthError ? "border-red-400" : "border-slate-300"}`} />
-                <input type="password" inputMode="numeric" maxLength={4} value={masterAuthPin}
-                  onChange={e => { setMasterAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setMasterAuthError(false); }}
+                <input type="password" inputMode="numeric" maxLength={6} value={masterAuthPin}
+                  onChange={e => { setMasterAuthPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setMasterAuthError(false); }}
                   onKeyDown={e => { if (e.key === "Enter") handleMasterAuth(); }} placeholder="PIN"
                   className={`border rounded-lg px-3 py-2 text-sm text-center tracking-widest ${masterAuthError ? "border-red-400" : "border-slate-300"}`} />
               </div>
@@ -8006,8 +8012,8 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
           <div className="grid sm:grid-cols-2 gap-2">
             <input value={adminAuthName} onChange={e => { setAdminAuthName(e.target.value); setAdminAuthError(false); }} placeholder="Admin name"
               className={`border rounded-lg px-3 py-2 text-sm ${adminAuthError ? "border-red-400" : "border-indigo-300"}`} />
-            <input type="password" inputMode="numeric" maxLength={4} value={adminAuthPin}
-              onChange={e => { setAdminAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setAdminAuthError(false); }}
+            <input type="password" inputMode="numeric" maxLength={6} value={adminAuthPin}
+              onChange={e => { setAdminAuthPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setAdminAuthError(false); }}
               onKeyDown={e => { if (e.key === "Enter") { handleAdminAuth(); setShowManageAssessors(true); } }} placeholder="PIN"
               className={`border rounded-lg px-3 py-2 text-sm text-center tracking-widest ${adminAuthError ? "border-red-400" : "border-indigo-300"}`} />
           </div>
@@ -8359,8 +8365,8 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
             <div className="grid sm:grid-cols-2 gap-2">
               <input value={adminAuthName} onChange={e => { setAdminAuthName(e.target.value); setAdminAuthError(false); }} placeholder="Admin name"
                 className={`border rounded-lg px-3 py-2 text-sm ${adminAuthError ? "border-red-400" : "border-indigo-300"}`} />
-              <input type="password" inputMode="numeric" maxLength={4} value={adminAuthPin}
-                onChange={e => { setAdminAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setAdminAuthError(false); }}
+              <input type="password" inputMode="numeric" maxLength={6} value={adminAuthPin}
+                onChange={e => { setAdminAuthPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setAdminAuthError(false); }}
                 onKeyDown={e => { if (e.key === "Enter") handleAdminAuth(); }} placeholder="PIN"
                 className={`border rounded-lg px-3 py-2 text-sm text-center tracking-widest ${adminAuthError ? "border-red-400" : "border-indigo-300"}`} />
             </div>
@@ -9672,8 +9678,8 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
               <div className="flex gap-1.5">
                 <input value={progressAuthName} onChange={e => { setProgressAuthName(e.target.value); setProgressAuthError(false); }} placeholder="Admin name"
                   className={`flex-1 border rounded-lg px-2.5 py-1.5 text-xs ${progressAuthError ? "border-red-400" : "border-slate-300"}`} />
-                <input type="password" inputMode="numeric" maxLength={4} value={progressAuthPin}
-                  onChange={e => { setProgressAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setProgressAuthError(false); }}
+                <input type="password" inputMode="numeric" maxLength={6} value={progressAuthPin}
+                  onChange={e => { setProgressAuthPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setProgressAuthError(false); }}
                   onKeyDown={e => { if (e.key === "Enter") handleProgressAuth(); }}
                   placeholder="PIN" className={`w-20 border rounded-lg px-2.5 py-1.5 text-xs text-center tracking-widest ${progressAuthError ? "border-red-400" : "border-slate-300"}`} />
                 <button onClick={handleProgressAuth} className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 whitespace-nowrap">Unlock</button>
@@ -10095,8 +10101,8 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                 <div className="grid sm:grid-cols-2 gap-2">
                   <input value={nycRepairAuthName} onChange={e => { setNycRepairAuthName(e.target.value); setNycRepairAuthError(false); }} placeholder="Admin name"
                     className={`border rounded-lg px-3 py-2 text-sm ${nycRepairAuthError ? "border-red-400" : "border-red-300"}`} />
-                  <input type="password" inputMode="numeric" maxLength={4} value={nycRepairAuthPin}
-                    onChange={e => { setNycRepairAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setNycRepairAuthError(false); }}
+                  <input type="password" inputMode="numeric" maxLength={6} value={nycRepairAuthPin}
+                    onChange={e => { setNycRepairAuthPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setNycRepairAuthError(false); }}
                     onKeyDown={e => { if (e.key === "Enter") handleNycRepairAuth(); }} placeholder="Admin PIN"
                     className={`border rounded-lg px-3 py-2 text-sm text-center tracking-widest ${nycRepairAuthError ? "border-red-400" : "border-red-300"}`} />
                 </div>
@@ -10132,8 +10138,8 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
               <div className="grid sm:grid-cols-2 gap-2">
                 <input value={dupTaskAuthName} onChange={e => { setDupTaskAuthName(e.target.value); setDupTaskAuthError(false); }} placeholder="Admin name"
                   className={`border rounded-lg px-3 py-2 text-sm ${dupTaskAuthError ? "border-red-400" : "border-amber-300"}`} />
-                <input type="password" inputMode="numeric" maxLength={4} value={dupTaskAuthPin}
-                  onChange={e => { setDupTaskAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setDupTaskAuthError(false); }} placeholder="Admin PIN"
+                <input type="password" inputMode="numeric" maxLength={6} value={dupTaskAuthPin}
+                  onChange={e => { setDupTaskAuthPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setDupTaskAuthError(false); }} placeholder="Admin PIN"
                     onKeyDown={e => { if (e.key === "Enter") handleDupTaskAuth(); }}
                   className={`border rounded-lg px-3 py-2 text-sm text-center tracking-widest ${dupTaskAuthError ? "border-red-400" : "border-amber-300"}`} />
               </div>
@@ -10658,7 +10664,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                             <div className="flex gap-1.5 flex-wrap">
                               <input value={renameName} onChange={e => setRenameName(e.target.value)} placeholder="Admin name"
                                 className="flex-1 min-w-[8rem] border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
-                              <input type="password" inputMode="numeric" maxLength={4} value={renamePin} onChange={e => setRenamePin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                              <input type="password" inputMode="numeric" maxLength={6} value={renamePin} onChange={e => setRenamePin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                                 onKeyDown={e => { if (e.key === "Enter") submitRename(); }} placeholder="PIN"
                                 className="w-20 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-center tracking-widest bg-white" />
                               <button onClick={submitRename} disabled={renameBusy || !renameValue.trim() || !renamePin}
@@ -10678,8 +10684,8 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                             <div className="flex gap-1.5">
                               <input value={progressAuthName} onChange={e => { setProgressAuthName(e.target.value); setProgressAuthError(false); }} placeholder="Admin name"
                                 className={`flex-1 border rounded-lg px-2.5 py-1.5 text-xs ${progressAuthError ? "border-red-400" : "border-red-300"}`} />
-                              <input type="password" inputMode="numeric" maxLength={4} value={progressAuthPin}
-                                onChange={e => { setProgressAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setProgressAuthError(false); }}
+                              <input type="password" inputMode="numeric" maxLength={6} value={progressAuthPin}
+                                onChange={e => { setProgressAuthPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setProgressAuthError(false); }}
                                 onKeyDown={e => { if (e.key === "Enter") handleProgressAuth(); }}
                                 placeholder="PIN" className={`w-20 border rounded-lg px-2.5 py-1.5 text-xs text-center tracking-widest ${progressAuthError ? "border-red-400" : "border-red-300"}`} />
                               <button onClick={handleProgressAuth} className="text-xs font-semibold text-red-700 hover:text-red-800 whitespace-nowrap">Unlock</button>
@@ -11114,8 +11120,8 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                                                   <div className="flex gap-1.5">
                                                     <input value={progressAuthName} onChange={e => { setProgressAuthName(e.target.value); setProgressAuthError(false); }} placeholder="Admin name"
                                                       className={`flex-1 border rounded-lg px-2 py-1.5 text-xs ${progressAuthError ? "border-red-400" : "border-violet-300"}`} />
-                                                    <input type="password" inputMode="numeric" maxLength={4} value={progressAuthPin}
-                                                      onChange={e => { setProgressAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setProgressAuthError(false); }}
+                                                    <input type="password" inputMode="numeric" maxLength={6} value={progressAuthPin}
+                                                      onChange={e => { setProgressAuthPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setProgressAuthError(false); }}
                                                       onKeyDown={e => { if (e.key === "Enter") handleProgressAuth(); }}
                                                       placeholder="PIN" className={`w-20 border rounded-lg px-2 py-1.5 text-xs text-center tracking-widest ${progressAuthError ? "border-red-400" : "border-violet-300"}`} />
                                                     <button onClick={handleProgressAuth} className="text-xs font-semibold text-violet-700 hover:text-violet-800 whitespace-nowrap">Unlock</button>
@@ -11135,8 +11141,8 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                                                   <div className="flex gap-1.5">
                                                     <input value={progressAuthName} onChange={e => { setProgressAuthName(e.target.value); setProgressAuthError(false); }} placeholder="FA Admin name"
                                                       className={`flex-1 border rounded-lg px-2 py-1.5 text-xs ${progressAuthError ? "border-red-400" : "border-violet-300"}`} />
-                                                    <input type="password" inputMode="numeric" maxLength={4} value={progressAuthPin}
-                                                      onChange={e => { setProgressAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setProgressAuthError(false); }}
+                                                    <input type="password" inputMode="numeric" maxLength={6} value={progressAuthPin}
+                                                      onChange={e => { setProgressAuthPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setProgressAuthError(false); }}
                                                       onKeyDown={e => { if (e.key === "Enter") handleProgressAuth(); }}
                                                       placeholder="PIN" className={`w-20 border rounded-lg px-2 py-1.5 text-xs text-center tracking-widest ${progressAuthError ? "border-red-400" : "border-violet-300"}`} />
                                                     <button onClick={handleProgressAuth} className="text-xs font-semibold text-violet-700 hover:text-violet-800 whitespace-nowrap">Unlock</button>
@@ -11179,8 +11185,8 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                                                   <div className="flex gap-1.5">
                                                     <input value={progressAuthName} onChange={e => { setProgressAuthName(e.target.value); setProgressAuthError(false); }} placeholder="Admin name"
                                                       className={`flex-1 border rounded-lg px-2 py-1.5 text-xs ${progressAuthError ? "border-red-400" : "border-sky-300"}`} />
-                                                    <input type="password" inputMode="numeric" maxLength={4} value={progressAuthPin}
-                                                      onChange={e => { setProgressAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setProgressAuthError(false); }}
+                                                    <input type="password" inputMode="numeric" maxLength={6} value={progressAuthPin}
+                                                      onChange={e => { setProgressAuthPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setProgressAuthError(false); }}
                                                       onKeyDown={e => { if (e.key === "Enter") handleProgressAuth(); }}
                                                       placeholder="PIN" className={`w-20 border rounded-lg px-2 py-1.5 text-xs text-center tracking-widest ${progressAuthError ? "border-red-400" : "border-sky-300"}`} />
                                                     <button onClick={handleProgressAuth} className="text-xs font-semibold text-sky-700 hover:text-sky-800 whitespace-nowrap">Unlock</button>
@@ -13679,8 +13685,8 @@ function ReportView({ observations, reportId, coaches, onBack, onEditDraft, onSu
               <div className="grid sm:grid-cols-2 gap-2">
                 <input value={reopenName} onChange={e => { setReopenName(e.target.value); setReopenError(""); }} placeholder="Admin name"
                   className={`border rounded-lg px-3 py-2 text-sm ${reopenError ? "border-red-400" : "border-slate-300"}`} />
-                <input type="password" inputMode="numeric" maxLength={4} value={reopenPin}
-                  onChange={e => { setReopenPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setReopenError(""); }} placeholder="Admin PIN"
+                <input type="password" inputMode="numeric" maxLength={6} value={reopenPin}
+                  onChange={e => { setReopenPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setReopenError(""); }} placeholder="Admin PIN"
                     onKeyDown={e => { if (e.key === "Enter") handleReopenSubmit(); }}
                   className={`border rounded-lg px-3 py-2 text-sm text-center tracking-widest ${reopenError ? "border-red-400" : "border-slate-300"}`} />
               </div>
@@ -14464,8 +14470,8 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
 
   async function handleFullPinReset() {
     setResetAllSuccess(false);
-    if (!/^\d{4}$/.test(resetAllPin)) {
-      setResetAllError("PIN must be exactly 4 digits.");
+    if (!/^\d{6}$/.test(resetAllPin)) {
+      setResetAllError("PIN must be exactly 6 digits.");
       return;
     }
     if (resetAllPin !== resetAllPinConfirm) {
@@ -14600,8 +14606,8 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
 
   async function handleChangePin() {
     setPinChangeSuccess(false);
-    if (!/^\d{4}$/.test(newPin)) {
-      setPinChangeError("PIN must be exactly 4 digits.");
+    if (!/^\d{6}$/.test(newPin)) {
+      setPinChangeError("PIN must be exactly 6 digits.");
       return;
     }
     if (newPin !== newPinConfirm) {
@@ -14624,8 +14630,8 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
   }
 
   async function handleSaveAdminPin() {
-    if (!/^\d{4}$/.test(editAdminPinValue)) {
-      setEditAdminPinError("PIN must be exactly 4 digits.");
+    if (!/^\d{6}$/.test(editAdminPinValue)) {
+      setEditAdminPinError("PIN must be exactly 6 digits.");
       return;
     }
     if (editAdminPinValue !== editAdminPinConfirm) {
@@ -14816,8 +14822,8 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
     }
     let pinToUse;
     if (newAdminPinMode === "them") {
-      if (!/^\d{4}$/.test(newAdminPinSelf)) {
-        setAddAdminError("Ask them to enter a 4-digit PIN.");
+      if (!/^\d{6}$/.test(newAdminPinSelf)) {
+        setAddAdminError("Ask them to enter a 6-digit PIN.");
         return;
       }
       if (newAdminPinSelf !== newAdminPinSelfConfirm) {
@@ -14826,8 +14832,8 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
       }
       pinToUse = newAdminPinSelf;
     } else {
-      if (!/^\d{4}$/.test(newAdminPin)) {
-        setAddAdminError("Enter a 4-digit PIN for the new admin.");
+      if (!/^\d{6}$/.test(newAdminPin)) {
+        setAddAdminError("Enter a 6-digit PIN for the new admin.");
         return;
       }
       pinToUse = newAdminPin;
@@ -14938,8 +14944,8 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
               <div className="grid sm:grid-cols-2 gap-2">
                 <input value={panelName} onChange={e => { setPanelName(e.target.value); setPanelAuthError(false); setSessionHostBlockedMessage(""); }}
                   placeholder="Admin name" className={`border rounded-lg px-3 py-2 text-sm ${panelAuthError ? "border-red-400" : "border-slate-300"}`} />
-                <input type="password" inputMode="numeric" maxLength={4} value={panelPin}
-                  onChange={e => { setPanelPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setPanelAuthError(false); setSessionHostBlockedMessage(""); }}
+                <input type="password" inputMode="numeric" maxLength={6} value={panelPin}
+                  onChange={e => { setPanelPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setPanelAuthError(false); setSessionHostBlockedMessage(""); }}
                     onKeyDown={e => { if (e.key === "Enter") handleUnlockPanel(); }}
                   placeholder="Current PIN" className={`border rounded-lg px-3 py-2 text-sm text-center tracking-widest ${panelAuthError ? "border-red-400" : "border-slate-300"}`} />
               </div>
@@ -15183,11 +15189,11 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                   <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 mb-3 space-y-2">
                     <p className="text-xs font-semibold text-indigo-800">Set a new PIN for {editingAdminPinName}</p>
                     <div className="grid sm:grid-cols-2 gap-2">
-                      <input type="password" inputMode="numeric" maxLength={4} value={editAdminPinValue}
-                        onChange={e => { setEditAdminPinValue(e.target.value.replace(/\D/g, "").slice(0, 4)); setEditAdminPinError(""); }}
+                      <input type="password" inputMode="numeric" maxLength={6} value={editAdminPinValue}
+                        onChange={e => { setEditAdminPinValue(e.target.value.replace(/\D/g, "").slice(0, 6)); setEditAdminPinError(""); }}
                         placeholder="New PIN" className="border border-indigo-300 rounded-lg px-3 py-2 text-sm text-center tracking-widest bg-white" />
-                      <input type="password" inputMode="numeric" maxLength={4} value={editAdminPinConfirm}
-                        onChange={e => { setEditAdminPinConfirm(e.target.value.replace(/\D/g, "").slice(0, 4)); setEditAdminPinError(""); }}
+                      <input type="password" inputMode="numeric" maxLength={6} value={editAdminPinConfirm}
+                        onChange={e => { setEditAdminPinConfirm(e.target.value.replace(/\D/g, "").slice(0, 6)); setEditAdminPinError(""); }}
                           onKeyDown={e => { if (e.key === "Enter") handleSaveAdminPin(); }}
                         placeholder="Confirm PIN" className="border border-indigo-300 rounded-lg px-3 py-2 text-sm text-center tracking-widest bg-white" />
                     </div>
@@ -15498,23 +15504,23 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                     </div>
                     {newAdminPinMode === "me" ? (
                       <div className="grid sm:grid-cols-2 gap-2">
-                        <input type="password" inputMode="numeric" maxLength={4} value={newAdminPin}
-                          onChange={e => { setNewAdminPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setAddAdminError(""); }}
+                        <input type="password" inputMode="numeric" maxLength={6} value={newAdminPin}
+                          onChange={e => { setNewAdminPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setAddAdminError(""); }}
                             onKeyDown={e => { if (e.key === "Enter") handleAddAdmin(); }}
-                          placeholder="Their 4-digit PIN" className="border border-slate-300 rounded-lg px-3 py-2 text-sm text-center tracking-widest" />
+                          placeholder="Their 6-digit PIN" className="border border-slate-300 rounded-lg px-3 py-2 text-sm text-center tracking-widest" />
                         <button onClick={handleAddAdmin} className="text-sm font-semibold text-indigo-600 hover:text-indigo-700 whitespace-nowrap">Add Admin</button>
                       </div>
                     ) : (
                       <div className="space-y-2">
                         <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                          Hand the device to {newAdminName.trim() || "the new admin"} — have them enter their own 4-digit PIN below without you looking, then tap Add Admin.
+                          Hand the device to {newAdminName.trim() || "the new admin"} — have them enter their own 6-digit PIN below without you looking, then tap Add Admin.
                         </p>
                         <div className="grid sm:grid-cols-2 gap-2">
-                          <input type="password" inputMode="numeric" maxLength={4} value={newAdminPinSelf}
-                            onChange={e => { setNewAdminPinSelf(e.target.value.replace(/\D/g, "").slice(0, 4)); setAddAdminError(""); }}
+                          <input type="password" inputMode="numeric" maxLength={6} value={newAdminPinSelf}
+                            onChange={e => { setNewAdminPinSelf(e.target.value.replace(/\D/g, "").slice(0, 6)); setAddAdminError(""); }}
                             placeholder="New PIN" className="border border-slate-300 rounded-lg px-3 py-2 text-sm text-center tracking-widest" />
-                          <input type="password" inputMode="numeric" maxLength={4} value={newAdminPinSelfConfirm}
-                            onChange={e => { setNewAdminPinSelfConfirm(e.target.value.replace(/\D/g, "").slice(0, 4)); setAddAdminError(""); }}
+                          <input type="password" inputMode="numeric" maxLength={6} value={newAdminPinSelfConfirm}
+                            onChange={e => { setNewAdminPinSelfConfirm(e.target.value.replace(/\D/g, "").slice(0, 6)); setAddAdminError(""); }}
                               onKeyDown={e => { if (e.key === "Enter") handleAddAdmin(); }}
                             placeholder="Confirm PIN" className="border border-slate-300 rounded-lg px-3 py-2 text-sm text-center tracking-widest" />
                         </div>
@@ -15532,11 +15538,11 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                 <p className="text-sm font-semibold text-slate-800 mb-1">Change Your PIN</p>
                 <p className="text-xs text-slate-500 mb-2">Updates the PIN for {signedInAdminName} only — each admin keeps their own separate PIN.</p>
                 <div className="grid sm:grid-cols-2 gap-2 mb-2">
-                  <input type="password" inputMode="numeric" maxLength={4} value={newPin}
-                    onChange={e => { setNewPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setPinChangeError(""); setPinChangeSuccess(false); }}
+                  <input type="password" inputMode="numeric" maxLength={6} value={newPin}
+                    onChange={e => { setNewPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setPinChangeError(""); setPinChangeSuccess(false); }}
                     placeholder="New PIN" className="border border-slate-300 rounded-lg px-3 py-2 text-sm text-center tracking-widest" />
-                  <input type="password" inputMode="numeric" maxLength={4} value={newPinConfirm}
-                    onChange={e => { setNewPinConfirm(e.target.value.replace(/\D/g, "").slice(0, 4)); setPinChangeError(""); setPinChangeSuccess(false); }}
+                  <input type="password" inputMode="numeric" maxLength={6} value={newPinConfirm}
+                    onChange={e => { setNewPinConfirm(e.target.value.replace(/\D/g, "").slice(0, 6)); setPinChangeError(""); setPinChangeSuccess(false); }}
                       onKeyDown={e => { if (e.key === "Enter") handleChangePin(); }}
                     placeholder="Confirm new PIN" className="border border-slate-300 rounded-lg px-3 py-2 text-sm text-center tracking-widest" />
                 </div>
@@ -15633,11 +15639,11 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                   <p className="text-sm font-semibold text-slate-800 mb-1">Full PIN Reset (FA Admin only)</p>
                   <p className="text-xs text-slate-500 mb-2">Sets this same PIN for every admin on the list at once — use if a PIN's been forgotten or you want to start fresh.</p>
                   <div className="grid sm:grid-cols-2 gap-2 mb-2">
-                    <input type="password" inputMode="numeric" maxLength={4} value={resetAllPin}
-                      onChange={e => { setResetAllPin(e.target.value.replace(/\D/g, "").slice(0, 4)); setResetAllError(""); setResetAllSuccess(false); }}
+                    <input type="password" inputMode="numeric" maxLength={6} value={resetAllPin}
+                      onChange={e => { setResetAllPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setResetAllError(""); setResetAllSuccess(false); }}
                       placeholder="New PIN for everyone" className="border border-slate-300 rounded-lg px-3 py-2 text-sm text-center tracking-widest" />
-                    <input type="password" inputMode="numeric" maxLength={4} value={resetAllPinConfirm}
-                      onChange={e => { setResetAllPinConfirm(e.target.value.replace(/\D/g, "").slice(0, 4)); setResetAllError(""); setResetAllSuccess(false); }}
+                    <input type="password" inputMode="numeric" maxLength={6} value={resetAllPinConfirm}
+                      onChange={e => { setResetAllPinConfirm(e.target.value.replace(/\D/g, "").slice(0, 6)); setResetAllError(""); setResetAllSuccess(false); }}
                         onKeyDown={e => { if (e.key === "Enter") handleFullPinReset(); }}
                       placeholder="Confirm new PIN" className="border border-slate-300 rounded-lg px-3 py-2 text-sm text-center tracking-widest" />
                   </div>

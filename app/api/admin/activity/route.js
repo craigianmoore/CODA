@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { adminClient, authenticate, sameOrigin } from "../../../../lib/admin/server";
+import { adminClient, authenticate, clientIp, sameOrigin } from "../../../../lib/admin/server";
 import { loadActivity } from "../../../../lib/admin/activityLog";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +11,7 @@ export async function POST(request) {
   let body = {};
   try { body = await request.json(); } catch {}
   try {
-    const a = await authenticate(body.name, body.pin);
+    const a = await authenticate(body.name, body.pin, "", clientIp(request));
     if (a.error) return NextResponse.json({ error: a.error }, { status: a.status, headers: NS });
     if (a.admin.role !== "master" && a.admin.role !== "lead") return NextResponse.json({ error: "Only an FA Admin or MF Admin can view the activity log." }, { status: 403, headers: NS });
     return NextResponse.json({ entries: await loadActivity(adminClient()) }, { headers: NS });
