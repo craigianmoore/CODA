@@ -5,7 +5,16 @@ import { Users, BookOpen, ClipboardList, FileText, Plus, ChevronLeft, ChevronRig
 import Papa from "papaparse";
 import QRCode from "qrcode";
 import * as mammoth from "mammoth";
-import { supabase } from "../lib/supabase";
+// All data goes through the server (/api/data) using the httpOnly sign-in cookie.
+// The browser has no direct database access any more.
+let ON_UNAUTH = null;
+async function dataApi(body) {
+  const res = await fetch("/api/data", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (res.status === 401 && ON_UNAUTH) ON_UNAUTH();
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(j.error || "Request failed."); e.status = res.status; throw e; }
+  return j;
+}
 import FifaMentoringTab from "./FifaMentoringTab";
 
 // Turns one PDF page's text items ({str,x,y,w,h}) into text that follows the
@@ -1492,20 +1501,17 @@ async function postAdminSettings(creds, settings, pins) {
 //     assignedCourseNumbers } — one of the 4 admin tiers, authenticated
 //     with name+PIN, scoped by MF / course number.
 const CODA_SESSION_KEY = "codaSession";
+// The signed httpOnly cookie is the only proof of who you are; anything in
+// localStorage is ignored (and cleared) so it can't be forged to look signed in.
 function loadCodaSession() {
   if (typeof window === "undefined") return null;
-  try {
-    const raw = localStorage.getItem(CODA_SESSION_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch (e) {
-    return null;
-  }
+  try { localStorage.removeItem(CODA_SESSION_KEY); } catch (e) {}
+  return null;
 }
 function saveCodaSession(session) {
   if (typeof window === "undefined") return;
   try {
-    if (session) localStorage.setItem(CODA_SESSION_KEY, JSON.stringify(session));
-    else localStorage.removeItem(CODA_SESSION_KEY);
+    localStorage.removeItem(CODA_SESSION_KEY);
   } catch (e) {}
 }
 // null return = unrestricted (sees every Member Federation). Only Lead/MF
@@ -2154,8 +2160,8 @@ const CODA_STORAGE_KEYS = ["coaches", "courses", "educators", "observations", "c
 // adminSettings / adminLockouts (admin PINs) are deliberately not here: they are server-only, so backups and imports never carry or overwrite PINs.
 
 async function loadCollectionSb(table) {
-  const { data, error } = await supabase.from(table).select("id, data");
-  if (error) { console.error(`Load ${table} failed:`, error); return []; }
+  let data;
+  try { ({ rows: data } = await dataApi({ op: "list", table })); } catch (error) { console.error(`Load ${table} failed:`, error); return []; }
   // Soft-deleted (binned) records stay in Supabase but are invisible to
   // the rest of the app — this filter is the one place that enforces
   // that, so every other screen just sees the same "gone" behaviour it
@@ -2166,8 +2172,8 @@ async function loadCollectionSb(table) {
 // Bin-only loader — the mirror image of loadCollectionSb, returning ONLY
 // the soft-deleted records, newest-deleted first.
 async function loadBinnedItemsSb(table) {
-  const { data, error } = await supabase.from(table).select("id, data");
-  if (error) { console.error(`Load binned ${table} failed:`, error); return []; }
+  let data;
+  try { ({ rows: data } = await dataApi({ op: "list", table })); } catch (error) { console.error(`Load binned ${table} failed:`, error); return []; }
   return (data || [])
     .map(row => ({ ...row.data, id: row.id }))
     .filter(item => item.deletedAt)
@@ -2175,13 +2181,11 @@ async function loadBinnedItemsSb(table) {
 }
 
 async function writeRecordSb(table, item) {
-  const { error } = await supabase.from(table).upsert({ id: item.id, data: item, updated_at: new Date().toISOString() });
-  if (error) { console.error(`Write to ${table} failed:`, error); throw error; }
+  try { await dataApi({ op: "upsert", table, item }); } catch (error) { console.error(`Write to ${table} failed:`, error); throw error; }
 }
 
 async function removeRecordSb(table, id) {
-  const { error } = await supabase.from(table).delete().eq("id", id);
-  if (error) { console.error(`Delete from ${table} failed:`, error); throw error; }
+  try { await dataApi({ op: "remove", table, id }); } catch (error) { console.error(`Delete from ${table} failed:`, error); throw error; }
 }
 
 // Restore from the Bin — clears deletedAt and writes the record back to
@@ -2294,19 +2298,15 @@ async function mergeCollectionSb(table, newArray) {
 }
 
 async function kvGet(key) {
-  const { data, error } = await supabase.from("kv_settings").select("data").eq("key", key).maybeSingle();
-  if (error || !data) return null;
-  return data.data;
+  try { const j = await dataApi({ op: "kvGet", key }); return j.value == null ? null : j.value; } catch { return null; }
 }
 
 async function kvSet(key, value) {
-  const { error } = await supabase.from("kv_settings").upsert({ key, data: value, updated_at: new Date().toISOString() });
-  if (error) console.error(`kvSet ${key} failed:`, error);
+  try { await dataApi({ op: "kvSet", key, value }); } catch (error) { console.error(`kvSet ${key} failed:`, error); }
 }
 
 async function kvDelete(key) {
-  const { error } = await supabase.from("kv_settings").delete().eq("key", key);
-  if (error) console.error(`kvDelete ${key} failed:`, error);
+  try { await dataApi({ op: "kvDelete", key }); } catch (error) { console.error(`kvDelete ${key} failed:`, error); }
 }
 
 export default function CoachObservationApp({ initialMemberFederation } = {}) {
@@ -2329,14 +2329,17 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
   const fifaOnly = sessionIsFifaOnly(codaSession);
   const tab = fifaOnly ? "fifa" : tabState;
   function handleSignedIn(session) {
+    setLoading(true);
     setCodaSession(session);
-    saveCodaSession(session);
   }
 
   function handleSignOut() {
     sendPresence(true);
+    fetch("/api/auth/session", { method: "DELETE", credentials: "same-origin" }).catch(() => {});
     setCodaSession(null);
-    saveCodaSession(null);
+    refreshGateCets();
+    setCoaches([]); setCourses([]); setEducators([]); setObservations([]); setCompletedTasks([]); setCetAssessments([]);
+    setRapaAssessments([]); setRapaIncidents([]); setRapaProposals([]);
   }
 
   function detectViewMode() {
@@ -2458,7 +2461,28 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
   const [historyAdminAutoOpen, setHistoryAdminAutoOpen] = useState(false);
   const [expandedLogisticsSections, setExpandedLogisticsSections] = useState(() => new Set());
 
-  useEffect(() => { loadAll(); }, []);
+  // Who am I? The server cookie decides. Data only loads once signed in.
+  const [authReady, setAuthReady] = useState(false);
+  const [gateCets, setGateCets] = useState([]);
+  async function refreshGateCets() {
+    try { const r = await fetch("/api/auth/cets", { credentials: "same-origin", cache: "no-store" }); const j = await r.json(); setGateCets(j.cets || []); } catch { setGateCets([]); }
+  }
+  useEffect(() => {
+    ON_UNAUTH = () => { setCodaSession(null); refreshGateCets(); };
+    (async () => {
+      try {
+        const r = await fetch("/api/auth/session", { credentials: "same-origin", cache: "no-store" });
+        const j = await r.json();
+        if (j.session) setCodaSession(sessionFromServer(j.session)); else refreshGateCets();
+      } catch { refreshGateCets(); }
+      setAuthReady(true);
+    })();
+    return () => { ON_UNAUTH = null; };
+  }, []);
+  useEffect(() => {
+    if (!authReady) return;
+    if (codaSession) loadAll(); else setLoading(false);
+  }, [authReady, !!codaSession]);
 
   // Coaches can fill in their own IDP through a private link. Their answers are kept on the server
   // and merged into the coach records here, so they only ever change through this app's own saves.
@@ -2730,8 +2754,9 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
     const ids = [target.id, ...observations
       .filter(o => target.sharedSessionId && o.sharedSessionId === target.sharedSessionId && o.id !== target.id)
       .map(o => o.id)];
-    const { data, error } = await supabase.from("observations").select("id, data").in("id", ids);
-    if (!error && data && data.length) {
+    let data = null;
+    try { ({ rows: data } = await dataApi({ op: "get", table: "observations", ids })); } catch {}
+    if (data && data.length) {
       const fresh = new Map(data.map(r => [r.id, { ...r.data, id: r.id }]));
       setObservations(prev => prev.map(o => (fresh.has(o.id) ? fresh.get(o.id) : o)));
     }
@@ -2814,7 +2839,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
 
   if (!codaSession) {
     return (
-      <SignInGate educators={educators} adminSettings={adminSettings} adminLockouts={adminLockouts}
+      <SignInGate educators={gateCets} adminSettings={adminSettings} adminLockouts={adminLockouts}
         recordAdminAttempt={recordAdminAttempt} onSignedIn={handleSignedIn} />
     );
   }
@@ -3023,6 +3048,19 @@ async function postCetAccess(creds, payload) {
   return j.grants || {};
 }
 
+// Turns what the server says about the signed-in person into the session shape the app uses.
+function sessionFromServer(m) {
+  if (m.kind === "cet") return { kind: "cet", cetId: m.cetId, name: m.name, assignedCourseNumbers: m.assignedCourseNumbers || [], coordinatorMfs: m.coordinatorMfs || [] };
+  return {
+    kind: "admin", tier: adminTier(m), name: m.name,
+    memberFederations: m.memberFederations || [],
+    memberFederation: m.memberFederation || "",
+    assignedCourseNumbers: m.assignedCourseNumbers || [],
+    coordinatorMfs: m.coordinatorMfs || [],
+    fifaMentoring: m.fifaMentoring === true,
+  };
+}
+
 function SignInGate({ educators, adminSettings, adminLockouts, recordAdminAttempt, onSignedIn }) {
   const [mode, setMode] = useState(""); // "" | "cet" | "admin"
   const [cetId, setCetId] = useState("");
@@ -3030,29 +3068,29 @@ function SignInGate({ educators, adminSettings, adminLockouts, recordAdminAttemp
   const [adminPin, setAdminPin] = useState("");
   const [error, setError] = useState("");
 
+  const [cetPin, setCetPin] = useState("");
   async function signInAsCet() {
     const cet = educators.find(e => e.id === cetId);
     if (!cet) { setError("Select your name to continue."); return; }
-    const g = await fetchCetGrant(cet.id);
-    onSignedIn({ kind: "cet", cetId: cet.id, name: cet.name, assignedCourseNumbers: g.assignedCourseNumbers, coordinatorMfs: g.coordinatorMfs });
+    if (!/^\d{6}$/.test(cetPin)) { setError("Enter your 6-digit PIN."); return; }
+    try {
+      const res = await fetch("/api/auth/session", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "cet", cetId: cet.id, pin: cetPin }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setError(j.error || "Incorrect name or PIN."); return; }
+      onSignedIn(sessionFromServer(j.session));
+    } catch { setError("Could not reach the server — check your connection and try again."); }
   }
 
   async function signInAsAdmin() {
     setError("");
-    const { match, error: verifyError } = await verifyAdmin(adminName, adminPin, "Sign in");
-    if (!match) {
-      setError(verifyError || "Incorrect admin name or PIN.");
-      return;
-    }
-    const tier = adminTier(match);
-    onSignedIn({
-      kind: "admin", tier, name: match.name,
-      memberFederations: match.memberFederations || [],
-      memberFederation: match.memberFederation || "",
-      assignedCourseNumbers: match.assignedCourseNumbers || [],
-      coordinatorMfs: match.coordinatorMfs || [],
-      fifaMentoring: match.fifaMentoring === true,
-    });
+    let match = null;
+    try {
+      const res = await fetch("/api/auth/session", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "admin", name: adminName.trim(), pin: adminPin }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.admin) { setError(j.error || "Incorrect admin name or PIN."); return; }
+      match = j.admin;
+    } catch { setError("Could not reach the server — check your connection and try again."); return; }
+    onSignedIn(sessionFromServer({ kind: "admin", ...match }));
     if (tier === "master" || tier === "fifa" || match.fifaMentoring === true) {
       // Best effort: opens the FIFA CE session so there is no second PIN prompt.
       try {
@@ -3088,6 +3126,13 @@ function SignInGate({ educators, adminSettings, adminLockouts, recordAdminAttemp
                 <option value="">Select your name...</option>
                 {[...educators].sort((a, b) => a.name.localeCompare(b.name)).map(c => <option key={c.id} value={c.id}>{cetLabel(c.name)}</option>)}
               </select>
+            </div>
+            <div>
+              <label className="text-xs font-medium text-slate-500 mb-1.5 block">PIN</label>
+              <input type="password" inputMode="numeric" maxLength={6} value={cetPin}
+                onChange={e => { setCetPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }}
+                onKeyDown={e => { if (e.key === "Enter") signInAsCet(); }}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-center tracking-widest" />
             </div>
             {error && <p className="text-xs text-red-600">{error}</p>}
             <div className="flex gap-2">
@@ -5093,6 +5138,19 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
   function toggleAccessCourse(cn) {
     setAccessCourses(prev => prev.some(n => cnEq(n, cn)) ? prev.filter(n => !cnEq(n, cn)) : [...prev, cn]);
   }
+  const [issuedPin, setIssuedPin] = useState(null);
+  async function issueCetPin(cet) {
+    if (!accessCreds) return;
+    if (!window.confirm(`Issue a new PIN for ${cet.name}? Any existing PIN stops working straight away.`)) return;
+    setAccessBusy(true); setAccessError(""); setIssuedPin(null);
+    try {
+      const res = await fetch("/api/admin/cet-pins", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: accessCreds.name, pin: accessCreds.pin, action: "set", cetId: cet.id, cetName: cet.name }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || "Could not issue a PIN.");
+      setIssuedPin({ cetId: cet.id, pin: j.pin });
+    } catch (e) { setAccessError(e.message || "Could not issue a PIN."); }
+    setAccessBusy(false);
+  }
   async function saveAccess() {
     if (!accessCreds) return;
     setAccessBusy(true); setAccessError("");
@@ -5713,6 +5771,13 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                               </div>
                             );
                           })}
+                          {accessCreds && session && (session.tier === "master" || session.tier === "lead") && (
+                            <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 space-y-1">
+                              <p className="text-[11px] text-amber-800">Sign-in PIN for {c.name} (6 digits). It is shown once; give it to them privately.</p>
+                              {issuedPin && issuedPin.cetId === c.id && <p className="text-lg font-bold tracking-widest text-slate-900">{issuedPin.pin}</p>}
+                              <button onClick={() => issueCetPin(c)} disabled={accessBusy} className="text-xs font-semibold text-amber-800 hover:text-amber-900 disabled:opacity-40">{issuedPin && issuedPin.cetId === c.id ? "Issue a different PIN" : "Issue / reset PIN"}</button>
+                            </div>
+                          )}
                           {accessCreds && (
                             <div className="flex gap-2">
                               <button onClick={saveAccess} disabled={accessBusy} className="text-xs font-semibold text-violet-600 hover:text-violet-700 disabled:opacity-40">Save</button>
@@ -7740,8 +7805,8 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
   const [loadProblem, setLoadProblem] = useState("");
   useEffect(() => {
     let alive = true;
-    supabase.from("cet_assessments").select("id", { count: "exact", head: true }).then(({ error }) => {
-      if (alive && error) setLoadProblem(`${error.message || error.code || "unknown error"}`);
+    dataApi({ op: "get", table: "cet_assessments", ids: [] }).catch((error) => {
+      if (alive) setLoadProblem(`${error.message || "unknown error"}`);
     });
     return () => { alive = false; };
   }, []);
@@ -14662,6 +14727,16 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
     setRemoveAdminError("");
   }
 
+  async function editAlertEmail(name) {
+    if (!iAmMaster) return;
+    const cur = (adminSettings.admins.find(a => a.name === name) || {}).email || "";
+    const v = window.prompt(`Alert email for ${name} (receives a warning if sign-in is locked after wrong PINs). Leave blank to remove.`, cur);
+    if (v === null) return;
+    const email = v.trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { window.alert("That doesn't look like an email address."); return; }
+    await commitAdminSettings({ ...adminSettings, admins: adminSettings.admins.map(a => { if (a.name !== name) return a; const { email: _drop, ...rest } = a; return email ? { ...rest, email } : rest; }) });
+  }
+
   async function toggleFifaAccess(name) {
     if (!iAmMaster) return;
     await commitAdminSettings({ ...adminSettings, admins: adminSettings.admins.map(a => a.name === name ? { ...a, fifaMentoring: !a.fifaMentoring } : a) });
@@ -15057,6 +15132,13 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                         : a.role === "fifa"
                         ? <span className="text-[10px] font-bold" style={{ color: ROLE_STYLE.fifa.c }}>{ROLE_STYLE.fifa.sym} FIFA CE (FIFA CE only)</span>
                         : <span className="text-[10px] font-bold" style={{ color: ROLE_STYLE.master.c }}>{ROLE_STYLE.master.sym} FA Admin</span>}
+                      {iAmMaster && (
+                        <button onClick={() => editAlertEmail(a.name)}
+                          title="Email address that receives lockout warnings"
+                          className="text-[10px] font-bold text-slate-600 hover:text-slate-900 ml-1">
+                          Alert email: {a.email ? a.email : "not set"}
+                        </button>
+                      )}
                       {iAmMaster && a.role !== "master" && a.role !== "fifa" && (
                         <button onClick={() => toggleFifaAccess(a.name)}
                           title="Lets this admin open the FIFA CE tab as well as their CODA access"

@@ -53,7 +53,7 @@ instead (step 5 below).
 
 ```
 NEXT_PUBLIC_SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=YOUR-ANON-KEY
+# (no anon key is needed: the browser never talks to the database)
 ```
 
 ## 4. Run it locally (optional, to test before deploying)

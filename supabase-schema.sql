@@ -105,8 +105,9 @@ create policy "public read/write rapa_assessments" on rapa_assessments for all u
 create policy "public read/write rapa_incidents" on rapa_incidents for all using (true) with check (true);
 create policy "public read/write rapa_proposals" on rapa_proposals for all using (true) with check (true);
 
--- Row Level Security: open for now since access is gated by the app's PIN
--- screen rather than Supabase auth. Tighten this later if you add real auth.
+-- Row Level Security: ON for every table with NO public policies. The browser
+-- never touches the database; all access goes through the server (/api/data)
+-- using the service-role key. See supabase-migrations/2026-12-06-lockdown-public-key.sql.
 alter table coaches enable row level security;
 alter table cets enable row level security;
 alter table courses enable row level security;
@@ -114,23 +115,12 @@ alter table observations enable row level security;
 alter table admin_settings enable row level security;
 alter table trial_users enable row level security;
 
-create policy "public read/write coaches" on coaches for all using (true) with check (true);
-create policy "public read/write cets" on cets for all using (true) with check (true);
-create policy "public read/write courses" on courses for all using (true) with check (true);
-create policy "public read/write observations" on observations for all using (true) with check (true);
-create policy "public read/write admin_settings" on admin_settings for all using (true) with check (true);
-create policy "public read trial_users" on trial_users for select using (true);
-
 -- Example: add your trial users here, or do it via the Supabase Table Editor UI.
 -- insert into trial_users (name, pin, is_admin) values
 --   ('Craig Moore', '2468', true),
 --   ('Jane Smith', '1357', false);
 
--- Table grants. Supabase no longer gives the API roles access to tables
--- created in "public" automatically, so a fresh project, preview branch or
--- local reset built from this file needs these. CODA uses the anon key and
--- its own PIN screen, so anon gets full access (matching the open RLS
--- policies above). Add a block like this for any new table.
+-- Table grants: server only. anon / authenticated get nothing.
 do $$
 declare t text;
 begin
@@ -138,7 +128,7 @@ begin
     'coaches','cets','courses','observations','admin_settings','completed_tasks',
     'kv_settings','trial_users','cet_assessments','rapa_assessments','rapa_incidents','rapa_proposals'
   ] loop
-    execute format('grant select, insert, update, delete on public.%I to anon, authenticated, service_role', t);
+    execute format('grant select, insert, update, delete on public.%I to service_role', t);
   end loop;
 end $$;
 
