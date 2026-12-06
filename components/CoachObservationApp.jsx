@@ -2922,7 +2922,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
         )}
         {tab === "rapa" && (
           <RapaTab
-            session={session}
+            session={codaSession}
             educators={educators}
             adminSettings={adminSettings} adminLockouts={adminLockouts} recordAdminAttempt={recordAdminAttempt}
             rapaAssessments={rapaAssessments} saveRapaAssessments={saveRapaAssessments}
@@ -3094,7 +3094,7 @@ function SignInGate({ educators, adminSettings, adminLockouts, recordAdminAttemp
       match = j.admin;
     } catch { setError("Could not reach the server — check your connection and try again."); return; }
     onSignedIn(sessionFromServer({ kind: "admin", ...match }));
-    if (tier === "master" || tier === "fifa" || match.fifaMentoring === true) {
+    if (match.role === "master" || match.role === "fifa" || match.fifaMentoring === true) {
       // Best effort: opens the FIFA CE session so there is no second PIN prompt.
       try {
         fetch("/api/fifa/login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: match.name, pin: adminPin }) }).catch(() => {});
