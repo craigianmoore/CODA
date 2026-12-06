@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { adminClient, kvGet, kvSet, sameOrigin } from "../../../lib/admin/server";
+import { adminClient, kvGet, kvSet, sameOrigin, clientIp } from "../../../lib/admin/server";
+import { logActivity } from "../../../lib/admin/activityLog";
 import { getSession } from "../../../lib/auth/session";
 import { SCOPED_TABLES, scopeFor, rowVisible, loadScopeContext } from "../../../lib/auth/scope";
 
@@ -26,15 +27,23 @@ export async function POST(request) {
   if (JSON.stringify(b).length > MAX_BYTES) return deny(413, "Too large.");
   const isAdmin = s.kind === "admin";
   const sb = adminClient();
+  const ip = clientIp(request);
+  const who = s.kind === "cet" ? s.cet.name : s.admin.name;
+  const role = s.kind === "cet" ? "cet" : s.admin.role;
+  // Refused requests are security events: record who tried what (never the record's contents).
+  const refuse = async (status, error, what) => {
+    await logActivity(sb, { who, role, action: "Request refused", detail: `${what} on ${String(b.table || b.key || "?").slice(0, 40)}: ${error}`, ok: false, ip });
+    return deny(status, error);
+  };
   try {
     if (b.op === "kvGet" || b.op === "kvSet" || b.op === "kvDelete") {
       const key = String(b.key || "");
       const own = s.kind === "admin" ? s.admin.name : s.cet.name;
       const isPref = key === `draftsSortMode:${own}`;
-      if (!isPref && !KV_READ_KEYS.has(key)) return deny(403, "Not allowed.");
+      if (!isPref && !KV_READ_KEYS.has(key)) return refuse(403, "Not allowed.", b.op);
       if (b.op === "kvGet") return NextResponse.json({ value: await kvGet(sb, key) }, { headers: NS });
-      if (!isPref && !isAdmin) return deny(403, "Admins only.");
-      if (b.op === "kvSet") { await kvSet(sb, key, b.value); return NextResponse.json({ ok: true }, { headers: NS }); }
+      if (!isPref && !isAdmin) return refuse(403, "Admins only.", b.op);
+      if (b.op === "kvSet") { await kvSet(sb, key, b.value); if (!isPref) await logActivity(sb, { who, role, action: "Changed shared setting", detail: key, ip }); return NextResponse.json({ ok: true }, { headers: NS }); }
       const { error } = await sb.from("kv_settings").delete().eq("key", key);
       if (error) throw error;
       return NextResponse.json({ ok: true }, { headers: NS });
@@ -56,7 +65,7 @@ export async function POST(request) {
       return NextResponse.json({ rows: visible(data) }, { headers: NS });
     }
     if (b.op === "upsert" || b.op === "remove") {
-      if (ADMIN_ONLY_WRITE_TABLES.has(table) && !isAdmin) return deny(403, "Admins only.");
+      if (ADMIN_ONLY_WRITE_TABLES.has(table) && !isAdmin) return refuse(403, "Admins only.", b.op);
       // Writes must stay inside what the caller may see: both the record being
       // replaced and the one being saved. (CET course-progress writes are left open
       // because the app records them for candidates on courses a CET is running.)
@@ -64,11 +73,11 @@ export async function POST(request) {
       if (guard) {
         const id = String(b.op === "upsert" ? (b.item && b.item.id) || "" : b.id || "");
         const { data: cur } = await sb.from(table).select("id, data").eq("id", id).maybeSingle();
-        if (cur && !rowVisible(scope, table, { ...cur.data, id: cur.id })) return deny(403, "Not allowed.");
+        if (cur && !rowVisible(scope, table, { ...cur.data, id: cur.id })) return refuse(403, "Not allowed.", b.op);
         // A new record is judged on what is saved, except coaches, and except for CETs
         // outside observations (their name fields may legitimately be blank on a draft).
         const skipItem = table === "coaches" || (s.kind === "cet" && table !== "observations");
-        if (b.op === "upsert" && !skipItem && !rowVisible(scope, table, b.item)) return deny(403, "Not allowed.");
+        if (b.op === "upsert" && !skipItem && !rowVisible(scope, table, b.item)) return refuse(403, "Not allowed.", b.op);
       }
       // Only a Full Admin can approve, return or decide. Everyone else may only save a
       // record in its fresh state, or leave the decision fields exactly as they are.
@@ -84,7 +93,7 @@ export async function POST(request) {
         const same = prot.every((k) => norm(it[k]) === norm(c[k]));
         const isFresh = prot.every((k) => norm(it[k]) === (k in fresh ? fresh[k] : ""));
         const isDraft = table === "rapa_assessments" && norm(it.status) === "draft" && prot.filter((k) => k !== "status").every((k) => norm(it[k]) === "");
-        if (!same && !isFresh && !isDraft) return deny(403, "Only a Full Admin can approve or decide this.");
+        if (!same && !isFresh && !isDraft) return refuse(403, "Only a Full Admin can approve or decide this.", b.op);
       }
       if (b.op === "upsert") {
         const item = b.item;
@@ -94,6 +103,7 @@ export async function POST(request) {
       } else {
         const { error } = await sb.from(table).delete().eq("id", String(b.id || ""));
         if (error) throw error;
+        await logActivity(sb, { who, role, action: "Deleted record", detail: `${table} #${String(b.id || "").slice(0, 40)}`, ip });
       }
       return NextResponse.json({ ok: true }, { headers: NS });
     }

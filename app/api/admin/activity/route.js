@@ -14,7 +14,9 @@ export async function POST(request) {
     const a = await authenticate(body.name, body.pin, "", clientIp(request));
     if (a.error) return NextResponse.json({ error: a.error }, { status: a.status, headers: NS });
     if (a.admin.role !== "master" && a.admin.role !== "lead") return NextResponse.json({ error: "Only a Full Admin or MF Admin can view the activity log." }, { status: 403, headers: NS });
-    return NextResponse.json({ entries: await loadActivity(adminClient()) }, { headers: NS });
+    const entries = await loadActivity(adminClient());
+    // Network addresses are for the Full Admin only (security review); MF Admins see everything else.
+    return NextResponse.json({ entries: a.admin.role === "master" ? entries : entries.map(({ ip, ...rest }) => rest) }, { headers: NS });
   } catch (e) {
     return NextResponse.json({ error: e && e.code === "NOT_CONFIGURED" ? e.message : "Server error." }, { status: e && e.code === "NOT_CONFIGURED" ? 503 : 500, headers: NS });
   }
