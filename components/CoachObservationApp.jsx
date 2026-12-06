@@ -2920,7 +2920,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
             openDraftId={pendingCetDraftId} onOpenDraftHandled={() => setPendingCetDraftId(null)}
           />
         )}
-        {tab === "riskLibrary" && <RiskLibraryTab catalogue={rapaCatalogue || RAPA_DEFAULT_CATALOGUE} />}
+        {tab === "riskLibrary" && <RiskLibraryTab catalogue={rapaCatalogue || RAPA_DEFAULT_CATALOGUE} session={codaSession} rapaProposals={rapaProposals} saveRapaProposals={saveRapaProposals} />}
         {tab === "rapa" && (
           <RapaTab
             session={codaSession}
@@ -6911,7 +6911,68 @@ function buildCandidateHtml(task, coach, observations, proxyLogos = false) {
 // Read-only list of every risk category that has been assessed, with its typical hazards,
 // standard controls and standard ratings. Open to every signed-in CET and admin as a
 // reference when making tricky decisions; editing stays in RAPA > Admin (Full Admin).
-function RiskLibraryTab({ catalogue }) {
+function LibraryCard({ c, session, proposals, saveProposals }) {
+  const [open, setOpen] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  const [sControls, setSControls] = useState("");
+  const [sR1, setSR1] = useState("");
+  const [sR2, setSR2] = useState("");
+  const [sWhy, setSWhy] = useState("");
+  const [sent, setSent] = useState(false);
+  const badge = (label, r) => r ? <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${rapaRatingBadgeClass(r)}`}>{label}: {r}</span> : null;
+  function sendSuggestion() {
+    if (!(sControls.trim() || sR1 || sR2 || sWhy.trim())) return;
+    saveProposals([...(proposals || []), {
+      ...emptyRapaProposalForm(), id: uid(), name: `${c.label} (amendment suggested)`, category: c.key,
+      desc: sWhy.trim(), controls: sControls.trim(), suggestedRating1: sR1, suggestedRating2: sR2,
+      proposedById: session && session.kind === "cet" && session.cet ? session.cet.id : "",
+      proposedByName: (session && session.name) || "", date: todayLocalISO(), status: "pending",
+    }]);
+    setSent(true); setSuggesting(false); setSControls(""); setSR1(""); setSR2(""); setSWhy("");
+  }
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-sm font-semibold text-slate-900">{c.label}</p>
+        <div className="flex gap-1.5 shrink-0 flex-wrap justify-end">{badge("Initial Risk", c.stdRating1)}{badge("After Action", c.stdRating2)}</div>
+      </div>
+      {c.controls && <p className="text-xs text-slate-600"><span className="font-semibold text-slate-700">Actions to take (standard controls):</span> {c.controls}</p>}
+      {c.typical && <p className="text-xs text-slate-600"><span className="font-semibold text-slate-700">Typical hazards:</span> {c.typical}</p>}
+      <button onClick={() => setOpen(o => !o)} className="text-xs font-semibold text-blue-700 hover:underline">{open ? "Hide full risk assessment" : "View full risk assessment"}</button>
+      {open && (
+        <div className="border border-slate-200 rounded-lg overflow-hidden text-xs">
+          {[["Hazard", c.label], ["What can go wrong", c.typical || "—"], ["Initial Risk (before action)", c.stdRating1 || "Rated per session"],
+            ["Actions to take", c.controls || "—"], ["After Action (what is left)", c.stdRating2 || "Rated per session"]].map(([k, v]) => (
+            <div key={k} className="grid grid-cols-3 border-b border-slate-100 last:border-0">
+              <div className="bg-slate-50 px-3 py-2 font-semibold text-slate-700">{k}</div>
+              <div className="col-span-2 px-3 py-2 text-slate-700">{v}</div>
+            </div>
+          ))}
+          <p className="px-3 py-2 text-[11px] text-slate-500 bg-slate-50">This is the standard assessment for this hazard. Each session's own assessment (who, where, when, sign-off) is under RAPA.</p>
+        </div>
+      )}
+      {sent && <p className="text-xs text-emerald-700 font-medium">Suggestion sent to a Full Admin for approval.</p>}
+      {!suggesting ? (
+        <button onClick={() => { setSuggesting(true); setSent(false); }} className="text-xs font-semibold text-slate-600 hover:text-blue-700">Suggest an amendment</button>
+      ) : (
+        <div className="border border-slate-200 rounded-lg p-3 space-y-2 bg-slate-50">
+          <textarea value={sControls} onChange={e => setSControls(e.target.value)} rows={3} placeholder="Suggested actions (replaces the standard controls if approved)" className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs bg-white" />
+          <div className="grid grid-cols-2 gap-2">
+            <select value={sR1} onChange={e => setSR1(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-2 text-xs bg-white"><option value="">Initial Risk: no change</option>{RAPA_RATING_NAMES.map(r => <option key={r} value={r}>{r}</option>)}</select>
+            <select value={sR2} onChange={e => setSR2(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-2 text-xs bg-white"><option value="">After Action: no change</option>{RAPA_RATING_NAMES.map(r => <option key={r} value={r}>{r}</option>)}</select>
+          </div>
+          <textarea value={sWhy} onChange={e => setSWhy(e.target.value)} rows={2} placeholder="Why should this change?" className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs bg-white" />
+          <div className="flex gap-2">
+            <button onClick={sendSuggestion} className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800">Send for approval</button>
+            <button onClick={() => setSuggesting(false)} className="px-3 py-1.5 text-xs font-semibold text-slate-600">Cancel</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RiskLibraryTab({ catalogue, session, rapaProposals, saveRapaProposals }) {
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
   const items = Object.entries(catalogue || {})
@@ -6925,9 +6986,9 @@ function RiskLibraryTab({ catalogue }) {
       </div>
       <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <p className="text-sm font-semibold text-slate-900">How to read the ratings</p>
-        <p className="text-xs text-slate-600"><span className="font-semibold text-slate-700">Initial rating:</span> how serious the risk is before any controls are put in place, as if nothing was done about it.</p>
-        <p className="text-xs text-slate-600"><span className="font-semibold text-slate-700">Residual rating:</span> how serious it still is once the standard controls are in place. It is what is left over, so it should be lower than the initial rating.</p>
-        <p className="text-xs text-slate-500">Think of a wet, slippery floor: unmarked it is a High risk (initial); with a wet-floor sign, a mop and non-slip mats it drops to Low (residual).</p>
+        <p className="text-xs text-slate-600"><span className="font-semibold text-slate-700">Initial Risk:</span> how serious the risk is before any action is taken, as if nothing was done about it.</p>
+        <p className="text-xs text-slate-600"><span className="font-semibold text-slate-700">After Action:</span> how serious the risk still is once the actions (controls) below are in place. It is what is left over, so it should be lower than the Initial Risk.</p>
+        <p className="text-xs text-slate-500">Think of a wet, slippery floor: unmarked it is a High Initial Risk; after a wet-floor sign, a mop and non-slip mats it drops to Low After Action.</p>
         <div className="overflow-x-auto">
           <table className="text-xs border-collapse">
             <thead>
@@ -6958,17 +7019,7 @@ function RiskLibraryTab({ catalogue }) {
       {items.length === 0 ? (
         <p className="text-sm text-slate-500">No risks match your search.</p>
       ) : items.map(c => (
-        <div key={c.key} className="bg-white rounded-xl border border-slate-200 p-4 space-y-2">
-          <div className="flex items-start justify-between gap-3">
-            <p className="text-sm font-semibold text-slate-900">{c.label}</p>
-            <div className="flex gap-1.5 shrink-0">
-              {c.stdRating1 && <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${rapaRatingBadgeClass(c.stdRating1)}`}>Initial: {c.stdRating1}</span>}
-              {c.stdRating2 && <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${rapaRatingBadgeClass(c.stdRating2)}`}>Residual: {c.stdRating2}</span>}
-            </div>
-          </div>
-          {c.typical && <p className="text-xs text-slate-600"><span className="font-semibold text-slate-700">Typical hazards:</span> {c.typical}</p>}
-          {c.controls && <p className="text-xs text-slate-600"><span className="font-semibold text-slate-700">Standard controls:</span> {c.controls}</p>}
-        </div>
+        <LibraryCard key={c.key} c={c} session={session} proposals={rapaProposals} saveProposals={saveRapaProposals} />
       ))}
     </div>
   );
@@ -7383,8 +7434,8 @@ function RapaTab({ session, educators, adminSettings, adminLockouts, recordAdmin
                     <p className="text-xs text-slate-600"><span className="font-semibold">Controls:</span> {cat.controls}</p>
                     {cat.stdRating1 && (
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${rapaRatingBadgeClass(cat.stdRating1)}`}>Initial: {cat.stdRating1}</span>
-                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${rapaRatingBadgeClass(cat.stdRating2)}`}>Residual: {cat.stdRating2}</span>
+                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${rapaRatingBadgeClass(cat.stdRating1)}`}>Initial Risk: {cat.stdRating1}</span>
+                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${rapaRatingBadgeClass(cat.stdRating2)}`}>After Action: {cat.stdRating2}</span>
                       </div>
                     )}
                   </div>
@@ -7447,8 +7498,8 @@ function RapaTab({ session, educators, adminSettings, adminLockouts, recordAdmin
                     <p className="text-sm font-medium text-slate-800">{h.categoryLabel}{h.flagged && <span className="text-[10px] font-bold text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded-full ml-1.5">FLAGGED</span>}</p>
                     {h.identified && <p className="text-xs text-slate-500">{h.identified}</p>}
                     <div className="flex items-center gap-1.5 mt-1">
-                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${rapaRatingBadgeClass(h.rating1)}`}>Initial: {h.rating1 || "—"}</span>
-                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${rapaRatingBadgeClass(h.rating2)}`}>Residual: {h.rating2 || "—"}</span>
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${rapaRatingBadgeClass(h.rating1)}`}>Initial Risk: {h.rating1 || "—"}</span>
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${rapaRatingBadgeClass(h.rating2)}`}>After Action: {h.rating2 || "—"}</span>
                     </div>
                   </div>
                   <button onClick={() => removeHazard(h.id)} className="text-slate-300 hover:text-red-600 shrink-0"><X className="w-4 h-4" /></button>
