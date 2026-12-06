@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { logActivity } from "../../../../lib/admin/activityLog";
 import { adminClient, authenticate, sameOrigin } from "../../../../lib/admin/server";
+import { getSession } from "../../../../lib/auth/session";
 import { loadCetAccess, saveCetAccess, loadCourseMfMap, applyCetAccessChange } from "../../../../lib/admin/cetAccess";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +14,8 @@ const fail = (e) => (e && e.code === "NOT_CONFIGURED"
 // A CET asking for their OWN grant (they sign in by name only). Returns just that
 // one CET's grant, never the whole table.
 export async function GET(request) {
+  const sess = await getSession(request);
+  if (!sess) return NextResponse.json({ error: "Sign in to continue." }, { status: 401, headers: NS });
   const cetId = new URL(request.url).searchParams.get("cetId") || "";
   if (!cetId) return NextResponse.json({ grant: { assignedCourseNumbers: [], coordinatorMfs: [] } }, { headers: NS });
   try {

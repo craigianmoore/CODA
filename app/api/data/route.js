@@ -1,0 +1,72 @@
+import { NextResponse } from "next/server";
+import { adminClient, kvGet, kvSet, sameOrigin } from "../../../lib/admin/server";
+import { getSession } from "../../../lib/auth/session";
+
+export const dynamic = "force-dynamic";
+const NS = { "Cache-Control": "no-store" };
+const deny = (status, error) => NextResponse.json({ error }, { status, headers: NS });
+
+// The ONLY door to CODA's data tables. The public Supabase key can no longer reach
+// them (see the 2026-12 lockdown migration). Every call needs the signed session
+// cookie; table and key names are allow-listed.
+const TABLES = new Set(["coaches", "courses", "cets", "observations", "completed_tasks", "cet_assessments", "rapa_assessments", "rapa_incidents", "rapa_proposals"]);
+const ADMIN_ONLY_WRITE_TABLES = new Set(["cets"]);
+const KV_ADMIN_KEYS = new Set(["rapaHazardCatalogue", "closedCourseNumbers", "closedCourseBlocks", "newLabelCourses", "adminSession"]);
+const KV_READ_KEYS = new Set([...KV_ADMIN_KEYS]);
+const MAX_BYTES = 2_000_000;
+
+export async function POST(request) {
+  // Browsers always send Origin on a POST; require it to match this site.
+  if (!request.headers.get("origin") || !sameOrigin(request)) return deny(403, "Cross-origin request refused.");
+  const s = await getSession(request);
+  if (!s) return deny(401, "Sign in to continue.");
+  let b = {};
+  try { b = await request.json(); } catch { return deny(400, "Bad request."); }
+  if (JSON.stringify(b).length > MAX_BYTES) return deny(413, "Too large.");
+  const isAdmin = s.kind === "admin";
+  const sb = adminClient();
+  try {
+    if (b.op === "kvGet" || b.op === "kvSet" || b.op === "kvDelete") {
+      const key = String(b.key || "");
+      const own = s.kind === "admin" ? s.admin.name : s.cet.name;
+      const isPref = key === `draftsSortMode:${own}`;
+      if (!isPref && !KV_READ_KEYS.has(key)) return deny(403, "Not allowed.");
+      if (b.op === "kvGet") return NextResponse.json({ value: await kvGet(sb, key) }, { headers: NS });
+      if (!isPref && !isAdmin) return deny(403, "Admins only.");
+      if (b.op === "kvSet") { await kvSet(sb, key, b.value); return NextResponse.json({ ok: true }, { headers: NS }); }
+      const { error } = await sb.from("kv_settings").delete().eq("key", key);
+      if (error) throw error;
+      return NextResponse.json({ ok: true }, { headers: NS });
+    }
+    const table = String(b.table || "");
+    if (!TABLES.has(table)) return deny(403, "Not allowed.");
+    if (b.op === "list") {
+      const { data, error } = await sb.from(table).select("id, data");
+      if (error) throw error;
+      return NextResponse.json({ rows: data || [] }, { headers: NS });
+    }
+    if (b.op === "get") {
+      const ids = Array.isArray(b.ids) ? b.ids.map(String).slice(0, 200) : [];
+      const { data, error } = await sb.from(table).select("id, data").in("id", ids);
+      if (error) throw error;
+      return NextResponse.json({ rows: data || [] }, { headers: NS });
+    }
+    if (b.op === "upsert" || b.op === "remove") {
+      if (ADMIN_ONLY_WRITE_TABLES.has(table) && !isAdmin) return deny(403, "Admins only.");
+      if (b.op === "upsert") {
+        const item = b.item;
+        if (!item || typeof item !== "object" || !item.id) return deny(400, "Bad record.");
+        const { error } = await sb.from(table).upsert({ id: String(item.id), data: item, updated_at: new Date().toISOString() });
+        if (error) throw error;
+      } else {
+        const { error } = await sb.from(table).delete().eq("id", String(b.id || ""));
+        if (error) throw error;
+      }
+      return NextResponse.json({ ok: true }, { headers: NS });
+    }
+    return deny(400, "Unknown operation.");
+  } catch (e) {
+    if (e && e.code === "NOT_CONFIGURED") return deny(503, e.message);
+    return deny(500, "Server error.");
+  }
+}
