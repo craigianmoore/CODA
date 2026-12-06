@@ -6971,15 +6971,17 @@ function RapaTab({ educators, adminSettings, adminLockouts, recordAdminAttempt,
   function addHazardWithFlag() {
     if (!hzCategory) return;
     const cat = catalogue[hzCategory];
+    const assessmentId = raEditingId || raForm.pendingId || uid();
+    const proposalId = uid();
     const hazard = {
       id: uid(), category: hzCategory, categoryLabel: cat.label,
       typical: cat.typical, controls: cat.controls,
       rating1: hzSuggest1 || cat.stdRating1, rating2: hzSuggest2 || cat.stdRating2,
-      identified: hzIdentified, owner: hzOwner, flagged: true,
+      identified: hzIdentified, owner: hzOwner, flagged: true, proposalId,
     };
-    setRaForm(prev => ({ ...prev, hazards: [...prev.hazards, hazard] }));
+    setRaForm(prev => ({ ...prev, pendingId: assessmentId, hazards: [...prev.hazards, hazard] }));
     const proposal = {
-      ...emptyRapaProposalForm(), id: uid(),
+      ...emptyRapaProposalForm(), id: proposalId, relatedAssessmentId: assessmentId,
       name: `${cat.label} (flagged from #${raForm.session || "session"})`,
       category: hzCategory, desc: hzAccount, controls: "",
       suggestedRating1: hzSuggest1, suggestedRating2: hzSuggest2,
@@ -7009,7 +7011,8 @@ function RapaTab({ educators, adminSettings, adminLockouts, recordAdminAttempt,
     resetHazardEntry();
   }
   function saveAssessment() {
-    const record = { ...raForm, id: raEditingId || uid(), updatedAt: new Date().toISOString() };
+    const record = { ...raForm, id: raEditingId || raForm.pendingId || uid(), updatedAt: new Date().toISOString() };
+    if ((record.execSignoff || "").trim() && record.status === "submitted") record.status = "approved";
     if (raEditingId) {
       saveRapaAssessments(rapaAssessments.map(a => a.id === raEditingId ? record : a));
     } else {
@@ -7116,14 +7119,40 @@ function RapaTab({ educators, adminSettings, adminLockouts, recordAdminAttempt,
   function approveProposal(proposalId, applyToCatalogue) {
     const proposal = rapaProposals.find(p => p.id === proposalId);
     if (!proposal) return;
-    if (applyToCatalogue && proposal.category && catalogue[proposal.category]) {
-      const updated = { ...catalogue[proposal.category] };
-      if (proposal.suggestedRating1) updated.stdRating1 = proposal.suggestedRating1;
-      if (proposal.suggestedRating2) updated.stdRating2 = proposal.suggestedRating2;
-      if (proposal.controls) updated.controls = proposal.controls;
-      saveRapaCatalogue({ ...catalogue, [proposal.category]: updated });
+    if (applyToCatalogue) {
+      if (proposal.category && catalogue[proposal.category]) {
+        const updated = { ...catalogue[proposal.category] };
+        if (proposal.suggestedRating1) updated.stdRating1 = proposal.suggestedRating1;
+        if (proposal.suggestedRating2) updated.stdRating2 = proposal.suggestedRating2;
+        if (proposal.controls) updated.controls = proposal.controls;
+        saveRapaCatalogue({ ...catalogue, [proposal.category]: updated });
+      } else if ((proposal.name || "").trim()) {
+        // A brand-new hazard: add it as its own catalogue category so it appears in future assessments.
+        const key = "custom_" + proposal.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40);
+        saveRapaCatalogue({ ...catalogue, [key]: {
+          label: proposal.name.trim(), typical: proposal.desc || "", controls: proposal.controls || "",
+          stdRating1: proposal.suggestedRating1 || "", stdRating2: proposal.suggestedRating2 || "",
+        } });
+      }
+    }
+    // Write the approved hazard back into the risk assessment it was flagged from.
+    const src = proposal.relatedAssessmentId && rapaAssessments.find(a => a.id === proposal.relatedAssessmentId);
+    if (src && (src.hazards || []).some(h => h.proposalId === proposal.id)) {
+      const hazards = src.hazards.map(h => h.proposalId !== proposal.id ? h : {
+        ...h, flagged: false, approved: true,
+        rating1: proposal.suggestedRating1 || h.rating1, rating2: proposal.suggestedRating2 || h.rating2,
+        controls: proposal.controls || h.controls,
+      });
+      saveRapaAssessments(rapaAssessments.map(a => a.id === src.id ? { ...a, hazards, updatedAt: new Date().toISOString() } : a));
     }
     saveRapaProposals(rapaProposals.map(p => p.id === proposalId ? { ...p, status: "approved" } : p));
+  }
+  const raIsPending = (a) => a.status === "submitted" && !(a.execSignoff || "").trim();
+  function approveAssessment(id) {
+    const who = (masterAuthMatch && masterAuthMatch.name) || "FA Admin";
+    saveRapaAssessments(rapaAssessments.map(a => a.id === id
+      ? { ...a, status: "approved", execSignoff: (a.execSignoff || "").trim() || who, approvedBy: who, approvedAt: new Date().toISOString() }
+      : a));
   }
   function rejectProposal(proposalId) {
     saveRapaProposals(rapaProposals.map(p => p.id === proposalId ? { ...p, status: "rejected" } : p));
@@ -7375,7 +7404,7 @@ function RapaTab({ educators, adminSettings, adminLockouts, recordAdminAttempt,
               {raFiltered.map(a => (
                 <div key={a.id} className="flex items-center justify-between gap-2 bg-slate-50 rounded-lg px-3 py-2">
                   <div>
-                    <p className="text-sm font-medium text-slate-800">{a.session || "(untitled session)"}</p>
+                    <p className="text-sm font-medium text-slate-800">{a.session || "(untitled session)"} {raIsPending(a) ? <span className="ml-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-amber-50 text-amber-700 border-amber-200">Awaiting approval</span> : a.status !== "draft" && <span className="ml-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200">Approved</span>}</p>
                     <p className="text-xs text-slate-500">{a.leadCetName} · {a.venue}{a.date ? ` · ${new Date(a.date).toLocaleDateString("en-GB")}` : ""} · {(a.hazards || []).length} hazard{(a.hazards || []).length === 1 ? "" : "s"}</p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -7609,6 +7638,21 @@ function RapaTab({ educators, adminSettings, adminLockouts, recordAdminAttempt,
                       <button onClick={() => approveProposal(p.id, true)} className="text-xs font-semibold text-emerald-700 hover:text-emerald-800">Approve &amp; update catalogue</button>
                       <button onClick={() => approveProposal(p.id, false)} className="text-xs font-semibold text-slate-600 hover:text-slate-700">Approve (no catalogue change)</button>
                       <button onClick={() => rejectProposal(p.id)} className="text-xs font-semibold text-red-600 hover:text-red-700">Reject</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+                <p className="text-sm font-semibold text-slate-800">Risk Assessments awaiting approval ({rapaAssessments.filter(raIsPending).length})</p>
+                {rapaAssessments.filter(raIsPending).length === 0 ? (
+                  <p className="text-xs text-slate-500">Nothing waiting.</p>
+                ) : rapaAssessments.filter(raIsPending).map(a => (
+                  <div key={a.id} className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                    <p className="text-sm text-slate-700">{a.session} · {a.leadCetName} · {a.date ? new Date(a.date).toLocaleDateString("en-GB") : ""}</p>
+                    <div className="flex gap-3 shrink-0">
+                      <button onClick={() => openAssessment(a)} className="text-xs font-semibold text-indigo-600 hover:text-indigo-700">Open</button>
+                      <button onClick={() => approveAssessment(a.id)} className="text-xs font-semibold text-emerald-700 hover:text-emerald-800">Approve</button>
                     </div>
                   </div>
                 ))}
