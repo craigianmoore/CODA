@@ -10,8 +10,10 @@ const btn2 = { ...btn, background: "#ffffff", color: "#004890", border: "2px sol
 export default function GuidePage() {
   return (
     <main style={section}>
-      <img src="/images/coach-in-mind-logo.png" alt="Coach In Mind logo" width="140" style={{ height: "auto", marginBottom: "1rem" }} />
-      <h1 style={{ fontSize: "2rem", color: "#004890", margin: "0 0 0.5rem" }}>How to Use CODA</h1>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem" }}>
+        <h1 style={{ fontSize: "2rem", color: "#004890", margin: "0 0 0.5rem" }}>How to Use CODA</h1>
+        <img src="/images/coach-in-mind-logo.png" alt="Coach In Mind logo" width="64" style={{ height: "auto", flexShrink: 0 }} />
+      </div>
       <p>A step-by-step guide to CODA (Coach Observation Development App) for Football Australia member federations and their coach educators. Supplied by Coach In Mind. Updated 7 December 2026.</p>
       <h2 style={{ fontSize: "1.25rem", marginTop: "1.5rem" }}>Download the guide</h2>
       <p>
