@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireFifa, adminClient, FIFA_BUCKET, docPrefix, resolveMentee } from "../../../../../../lib/fifa/server";
+import { requireFifa, adminClient, FIFA_BUCKET, docPrefix, resolveMentee, trashFiles, existingFiles } from "../../../../../../lib/fifa/server";
 
 export const dynamic = "force-dynamic";
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -38,7 +38,11 @@ export async function DELETE(request, { params }) {
   const r = await resolveMentee(g, id, new URL(request.url).searchParams.get("owner"));
   if (!r) return NextResponse.json({ error: "Not found." }, { status: 404 });
   if (r.perm === "view") return NextResponse.json({ error: "You can view this mentee but not change it." }, { status: 403 });
-  const { error } = await adminClient().storage.from(FIFA_BUCKET).remove([docPrefix(r.owner, id) + "/" + doc + ".pdf", docPrefix(r.owner, id) + "/" + doc + ".docx"]);
+  const sb = adminClient();
+  const dir = docPrefix(r.owner, id);
+  const want = [dir + "/" + doc + ".pdf", dir + "/" + doc + ".docx"];
+  const have = (await existingFiles(sb, dir)).filter((p) => want.includes(p));
+  const error = await trashFiles(sb, have);
   if (error) return NextResponse.json({ error: "Could not remove the file." }, { status: 500 });
   return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
 }
