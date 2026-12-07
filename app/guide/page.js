@@ -5,7 +5,6 @@ export const metadata = {
 
 const section = { maxWidth: "42rem", margin: "0 auto", padding: "2rem 1rem", fontFamily: "var(--font-body), Arial, sans-serif", color: "#0f172a", lineHeight: 1.6 };
 const btn = { display: "inline-block", padding: "0.75rem 1.25rem", borderRadius: "0.5rem", background: "#004890", color: "#ffffff", fontWeight: 700, textDecoration: "none", marginRight: "0.75rem", marginBottom: "0.75rem" };
-const btn2 = { ...btn, background: "#ffffff", color: "#004890", border: "2px solid #004890" };
 
 export default function GuidePage() {
   return (
@@ -18,7 +17,6 @@ export default function GuidePage() {
       <h2 style={{ fontSize: "1.25rem", marginTop: "1.5rem" }}>Download the guide</h2>
       <p>
         <a href="/CODA_How_To_Use.pdf" download style={btn}>Download PDF (about 212 KB)</a>
-        <a href="/CODA_How_To_Use.docx" download style={btn2}>Download Word (about 204 KB)</a>
       </p>
       <p>
         Or <a href="/CODA_How_To_Use.pdf" style={{ color: "#004890" }}>read the PDF in your browser</a>. The contents page links to each section, and the PDF has bookmarks and structure for screen readers.
