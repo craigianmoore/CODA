@@ -2594,7 +2594,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
     } catch (e) { /* the Bin's own local state already reflects the restore either way */ }
   }
 
-  const saveCoaches = async (v) => { setCoaches(v); await syncCollectionSb("coaches", coaches, v); };
+  const saveCoaches = async (v, opts) => { setCoaches(v); await (opts && opts.changedOnly ? syncChangedSb : syncCollectionSb)("coaches", coaches, v); };
   const saveCourses = async (v) => { setCourses(v); await syncCollectionSb("courses", courses, v); };
   // Reverts the on-screen list and re-throws if the database write fails, so
   // callers can tell the user instead of showing a false "saved".
@@ -2610,7 +2610,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
   const saveRapaCatalogue = async (v) => { setRapaCatalogue(v); await kvSet("rapaHazardCatalogue", v); };
   const saveEducators = async (v) => { setEducators(v); await syncCollectionSb("cets", educators, v); };
   const saveObservations = async (v) => { setObservations(v); await syncCollectionSb("observations", observations, v); };
-  const saveCompletedTasks = async (v) => { setCompletedTasks(v); await syncCollectionSb("completed_tasks", completedTasks, v); };
+  const saveCompletedTasks = async (v, opts) => { setCompletedTasks(v); await (opts && opts.changedOnly ? syncChangedSb : syncCollectionSb)("completed_tasks", completedTasks, v); };
   const saveClosedCourseNumbers = async (v) => { setClosedCourseNumbers(v); await kvSet("closedCourseNumbers", v); };
   const saveNewLabelCourses = async (v) => { setNewLabelCoursesState(v); await kvSet("newLabelCourses", v); };
   const saveClosedCourseBlocks = async (v) => { setClosedCourseBlocks(v); await kvSet("closedCourseBlocks", v); };
@@ -9710,10 +9710,8 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
     });
     try {
       setCourseworkError("");
-      setCoaches(updatedCoaches);
-      await syncChangedSb("coaches", coaches, updatedCoaches);
-      setCompletedTasks(updatedTasks);
-      await syncChangedSb("completed_tasks", completedTasks, updatedTasks);
+      await saveCoaches(updatedCoaches, { changedOnly: true });
+      await saveCompletedTasks(updatedTasks, { changedOnly: true });
     } catch (e) {
       setCourseworkError(`The import could not be saved (${(e && e.message) || "unknown error"}). Some records may have been saved. Check the Coaches list, then try again.`);
       return;
