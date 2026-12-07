@@ -10,7 +10,7 @@ const btn2 = { ...btn, background: "#ffffff", color: "#004890", border: "2px sol
 export default function GuidePage() {
   return (
     <main style={section}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem" }}>
         <h1 style={{ fontSize: "2rem", color: "#004890", margin: "0 0 0.5rem" }}>How to Use CODA</h1>
         <img src="/images/coach-in-mind-logo.png" alt="Coach In Mind logo" width="64" style={{ height: "auto", flexShrink: 0 }} />
       </div>
