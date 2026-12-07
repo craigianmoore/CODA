@@ -2287,6 +2287,21 @@ async function syncCollectionSb(table, oldArray, newArray) {
 }
 
 
+// Saves only the records that actually changed, a few at a time, instead of
+// rewriting the whole collection at once. Used by the attendance import, where
+// rewriting every coach and task in parallel could overload the server.
+async function syncChangedSb(table, oldArray, newArray) {
+  reportCollectionChange(table, oldArray, newArray);
+  const oldById = new Map((oldArray || []).map(i => [i.id, JSON.stringify(i)]));
+  const changed = newArray.filter(i => oldById.get(i.id) !== JSON.stringify(i));
+  const newIds = new Set(newArray.map(i => i.id));
+  const toRemove = (oldArray || []).filter(i => !newIds.has(i.id)).map(i => ({ ...i, deletedAt: new Date().toISOString() }));
+  const all = [...changed, ...toRemove];
+  for (let k = 0; k < all.length; k += 6) {
+    await Promise.all(all.slice(k, k + 6).map(i => writeRecordSb(table, i)));
+  }
+}
+
 // Used by the Import Data tool specifically — adds/updates records from the
 // imported file but never deletes anything already in the table. Restoring
 // a backup should never be able to silently wipe out real data that was
@@ -9693,8 +9708,16 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
         });
       }
     });
-    await saveCoaches(updatedCoaches);
-    await saveCompletedTasks(updatedTasks);
+    try {
+      setCourseworkError("");
+      setCoaches(updatedCoaches);
+      await syncChangedSb("coaches", coaches, updatedCoaches);
+      setCompletedTasks(updatedTasks);
+      await syncChangedSb("completed_tasks", completedTasks, updatedTasks);
+    } catch (e) {
+      setCourseworkError(`The import could not be saved (${(e && e.message) || "unknown error"}). Some records may have been saved. Check the Coaches list, then try again.`);
+      return;
+    }
     expandCourseGroup(courseworkCourseNumber);
     setCourseworkPreview(null);
     setShowCourseworkUpload(false);
@@ -10618,6 +10641,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                 </button>
                 <button onClick={cancelCourseworkUpload} className="px-4 py-2 rounded-lg text-sm font-medium text-slate-500">Cancel</button>
               </div>
+              {courseworkError && <p className="text-sm text-red-700 mt-2" role="alert">{courseworkError}</p>}
             </div>
           )}
         </div>
