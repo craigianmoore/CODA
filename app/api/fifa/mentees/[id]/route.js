@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireFifa, adminClient, FIFA_BUCKET, docPrefix, resolveMentee } from "../../../../../lib/fifa/server";
+import { requireFifa, adminClient, docPrefix, resolveMentee, trashFiles, existingFiles } from "../../../../../lib/fifa/server";
 
 export const dynamic = "force-dynamic";
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -49,8 +49,7 @@ export async function DELETE(request, { params }) {
   // Also remove any PDFs kept for this mentee (best effort).
   try {
     const dir = docPrefix(g.owner, id);
-    const { data: files } = await sb.storage.from(FIFA_BUCKET).list(dir);
-    if (files && files.length) await sb.storage.from(FIFA_BUCKET).remove(files.map((f) => dir + "/" + f.name));
+    await trashFiles(sb, await existingFiles(sb, dir));
   } catch {}
   return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
 }
