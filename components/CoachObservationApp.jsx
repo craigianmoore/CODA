@@ -14368,6 +14368,38 @@ function DataImportTool({ onImported }) {
   );
 }
 
+// Admin reminder list: CETs whose WWCC or First Aid has expired or expires within 60 days.
+function ComplianceReminders({ educators }) {
+  const items = [];
+  let missing = 0;
+  (educators || []).forEach(c => {
+    [["WWCC", c.wwccExpiry], ["First Aid", c.firstAidExpiry]].forEach(([what, iso]) => {
+      const st = expiryStatus(iso);
+      if (st === "none") missing++;
+      else if (st === "expired" || st === "soon") items.push({ id: c.id + what, name: c.name, what, iso, st });
+    });
+  });
+  items.sort((a, b) => a.iso.localeCompare(b.iso));
+  return (
+    <div className="border-t border-slate-100 pt-3">
+      <p className="text-sm font-semibold text-slate-800 mb-1">CET compliance reminders</p>
+      <p className="text-xs text-slate-500 mb-2">WWCC and First Aid that have expired or expire within 60 days. Update dates in Logistics → CETs → Edit.</p>
+      {items.length === 0 ? (
+        <p className="text-xs text-emerald-700">Nothing expired or expiring soon.</p>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {items.map(i => (
+            <span key={i.id} className={`text-xs font-medium px-2.5 py-1 rounded-full ${EXPIRY_STYLE[i.st]}`}>
+              {i.name} · {i.what} {i.st === "expired" ? "expired" : "expires"} {fmtGbDate(i.iso)}
+            </span>
+          ))}
+        </div>
+      )}
+      {missing > 0 && <p className="text-[11px] text-slate-500 mt-1.5">{missing} date{missing === 1 ? "" : "s"} not yet recorded across your CETs.</p>}
+    </div>
+  );
+}
+
 // Summary for one Member Federation: courses by level, coaches attended, pass rate.
 // "Attended" = a coach with any attendance recorded on the course; "passed" = every
 // requirement complete (attendance 100%, all coursework done, no unresolved NYC).
@@ -15442,6 +15474,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                 </div>
               )}
 
+              <ComplianceReminders educators={educators} />
               <div className="border-t border-slate-100 pt-3">
                 <p className="text-sm font-semibold text-slate-800 mb-1">Admins</p>
                 <p className="text-xs text-slate-500 mb-2">
