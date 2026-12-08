@@ -931,6 +931,26 @@ function cetLabel(name) {
   const lvl = cetLevelOf(name);
   return cetCountText(name) + (lvl && String(name || "").trim() ? ` · ${lvl}` : "");
 }
+// Compliance dates (WWCC, First Aid) are stored as yyyy-mm-dd and shown as dd/mm/yyyy.
+function fmtGbDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+}
+// "none" = not recorded, "expired", "soon" (within 60 days), "ok".
+function expiryStatus(iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return "none";
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const d = new Date(iso + "T00:00:00");
+  const days = Math.round((d - today) / 86400000);
+  return days < 0 ? "expired" : days <= 60 ? "soon" : "ok";
+}
+const EXPIRY_STYLE = { none: "bg-slate-100 text-slate-500", expired: "bg-red-100 text-red-700", soon: "bg-amber-100 text-amber-800", ok: "bg-emerald-100 text-emerald-700" };
+function ExpiryChip({ label, iso }) {
+  const st = expiryStatus(iso);
+  const text = st === "none" ? "not recorded" : st === "expired" ? `expired ${fmtGbDate(iso)}` : `expires ${fmtGbDate(iso)}`;
+  return <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${EXPIRY_STYLE[st]}`}>{label}: {text}</span>;
+}
+
 function CetLevelPill({ name }) {
   const lvl = cetLevelOf(name);
   if (!lvl) return null;
@@ -5198,6 +5218,9 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
   const [editingDetailsLevelOption, setEditingDetailsLevelOption] = useState("");
   const [editingDetailsLevel, setEditingDetailsLevel] = useState("");
   const [editingPresentLevel, setEditingPresentLevel] = useState("");
+  const [editingWwccNumber, setEditingWwccNumber] = useState("");
+  const [editingWwccExpiry, setEditingWwccExpiry] = useState("");
+  const [editingFirstAidExpiry, setEditingFirstAidExpiry] = useState("");
   const [selectedCetIds, setSelectedCetIds] = useState(() => new Set());
   const [bulkMfPicker, setBulkMfPicker] = useState("");
   const [bulkMfMsg, setBulkMfMsg] = useState("");
@@ -5208,6 +5231,9 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
     setEditingDetailsLevelOption(cet.level ? (COACH_LEVEL_OPTIONS.includes(cet.level) ? cet.level : "__other__") : "");
     setEditingDetailsLevel(cet.level && !COACH_LEVEL_OPTIONS.includes(cet.level) ? cet.level : "");
     setEditingPresentLevel(cet.presentLevel || "");
+    setEditingWwccNumber(cet.wwccNumber || "");
+    setEditingWwccExpiry(cet.wwccExpiry || "");
+    setEditingFirstAidExpiry(cet.firstAidExpiry || "");
   }
 
   function handleEditDetailsLevelOptionChange(value) {
@@ -5217,7 +5243,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
 
   function saveEditDetails() {
     const finalLevel = editingDetailsLevelOption === "__other__" ? editingDetailsLevel.trim() : editingDetailsLevelOption;
-    saveEducators(educators.map(c => c.id === editingDetailsId ? { ...c, club: editingDetailsClub.trim(), level: finalLevel, presentLevel: editingPresentLevel } : c));
+    saveEducators(educators.map(c => c.id === editingDetailsId ? { ...c, club: editingDetailsClub.trim(), level: finalLevel, presentLevel: editingPresentLevel, wwccNumber: editingWwccNumber.trim(), wwccExpiry: editingWwccExpiry, firstAidExpiry: editingFirstAidExpiry } : c));
     setEditingDetailsId(null);
   }
 
@@ -5350,7 +5376,8 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
       const mergedClub = (canonical.club || "").trim() || sorted.slice(1).map(d => (d.club || "").trim()).find(Boolean) || "";
       const mergedLevel = (canonical.level || "").trim() || sorted.slice(1).map(d => (d.level || "").trim()).find(Boolean) || "";
       const mergedMfs = [...new Set([...(canonical.memberFederations || []), ...sorted.slice(1).flatMap(d => d.memberFederations || [])])];
-      const updatedCanonical = { ...canonical, club: mergedClub, level: mergedLevel, memberFederations: mergedMfs };
+      const firstOf = (k) => (canonical[k] || "") || sorted.slice(1).map(d => d[k] || "").find(Boolean) || "";
+      const updatedCanonical = { ...canonical, club: mergedClub, level: mergedLevel, memberFederations: mergedMfs, wwccNumber: firstOf("wwccNumber"), wwccExpiry: firstOf("wwccExpiry"), firstAidExpiry: firstOf("firstAidExpiry") };
       const nextEducators = educators.filter(c => !duplicateIds.has(c.id)).map(c => c.id === canonical.id ? updatedCanonical : c);
       await saveEducators(nextEducators);
       setMergeResultMsg(`Merged ${group.length} profiles for "${canonical.name}" into one.`);
@@ -5690,6 +5717,11 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                                 })}
                               </div>
                           )}
+                            <div className="flex gap-1 flex-wrap mt-1.5">
+                              <ExpiryChip label="WWCC" iso={c.wwccExpiry} />
+                              <ExpiryChip label="First Aid" iso={c.firstAidExpiry} />
+                              {c.wwccNumber && <span className="text-[10px] text-slate-500 px-1 py-0.5">WWCC no. {c.wwccNumber}</span>}
+                            </div>
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -5735,6 +5767,23 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                             <option value="">Highest course level they can present (not set)</option>
                             {CET_PRESENT_LEVELS.map(l => <option key={l.key} value={l.key}>Can present up to {l.label}</option>)}
                           </select>
+                          <div className="border-t border-slate-100 pt-2 space-y-2">
+                            <p className="text-xs font-medium text-slate-500">Compliance</p>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <label className="text-[11px] text-slate-500">WWCC number
+                                <input value={editingWwccNumber} onChange={e => setEditingWwccNumber(e.target.value)} placeholder="e.g. 01234567-01" autoComplete="off"
+                                  className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
+                              </label>
+                              <label className="text-[11px] text-slate-500">WWCC expiry
+                                <input type="date" value={editingWwccExpiry} onChange={e => setEditingWwccExpiry(e.target.value)}
+                                  className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
+                              </label>
+                              <label className="text-[11px] text-slate-500">First Aid expiry
+                                <input type="date" value={editingFirstAidExpiry} onChange={e => setEditingFirstAidExpiry(e.target.value)}
+                                  className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
+                              </label>
+                            </div>
+                          </div>
                           <div className="flex gap-2">
                             <button onClick={saveEditDetails} className="text-xs font-semibold text-indigo-600 hover:text-indigo-700">Save</button>
                             <button onClick={() => setEditingDetailsId(null)} className="text-xs text-slate-500 hover:text-slate-700">Cancel</button>
@@ -14319,6 +14368,84 @@ function DataImportTool({ onImported }) {
   );
 }
 
+// Summary for one Member Federation: courses by level, coaches attended, pass rate.
+// "Attended" = a coach with any attendance recorded on the course; "passed" = every
+// requirement complete (attendance 100%, all coursework done, no unresolved NYC).
+function MfSummaryPanel({ mfKey, completedTasks, coaches }) {
+  const color = memberFederationColor(mfKey);
+  const tasks = (completedTasks || []).filter(t => (t.memberFederation || "") === mfKey);
+  const topicsOf = (id) => (coaches.find(c => c.id === id) || {}).topics;
+  const groups = groupCoursesByNumber(tasks);
+  const rows = COURSE_LEVEL_GROUP_ORDER.map(level => {
+    const gs = groups.filter(g => courseLevelGroup(g.courseTitle) === level);
+    const recs = gs.flatMap(g => g.records).filter(r => (r.attendancePercent || 0) > 0);
+    const passed = recs.filter(r => isCoachFullyComplete(r, topicsOf(r.coachId))).length;
+    return { level, courses: gs.length, attended: recs.length, passed, rate: recs.length ? Math.round((passed / recs.length) * 100) : null };
+  }).filter(r => r.courses > 0);
+  const tot = rows.reduce((a, r) => ({ courses: a.courses + r.courses, attended: a.attended + r.attended, passed: a.passed + r.passed }), { courses: 0, attended: 0, passed: 0 });
+  const totRate = tot.attended ? Math.round((tot.passed / tot.attended) * 100) : null;
+  const maxAttended = Math.max(1, ...rows.map(r => r.attended));
+  const Tile = ({ label, value }) => (
+    <div className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-center">
+      <p className="text-lg font-bold text-slate-900">{value}</p>
+      <p className="text-[11px] text-slate-500">{label}</p>
+    </div>
+  );
+  const Bar = ({ pct, text }) => (
+    <div className="flex items-center gap-2 flex-1 min-w-0">
+      <div className="flex-1 h-3 bg-slate-100 rounded-r-full overflow-hidden" role="img" aria-label={text}>
+        <div className="h-full rounded-r-full" style={{ width: `${Math.max(pct, pct > 0 ? 2 : 0)}%`, background: color }} />
+      </div>
+      <span className="text-xs font-semibold text-slate-700 w-20 text-right shrink-0">{text}</span>
+    </div>
+  );
+  return (
+    <div className="w-full mt-2 mb-1 border border-slate-200 bg-slate-50 rounded-xl p-3 space-y-3" style={{ borderLeft: `4px solid ${color}` }}>
+      {rows.length === 0 ? (
+        <p className="text-xs text-slate-500">No course records are tagged to this federation yet.</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <Tile label="Courses" value={tot.courses} />
+            <Tile label="Coaches attended" value={tot.attended} />
+            <Tile label="Passed" value={tot.passed} />
+            <Tile label="Pass rate" value={totRate == null ? "—" : `${totRate}%`} />
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead><tr className="text-left text-slate-500">
+                <th className="py-1 pr-3 font-medium">Level</th><th className="py-1 pr-3 font-medium text-right">Courses</th>
+                <th className="py-1 pr-3 font-medium text-right">Attended</th><th className="py-1 pr-3 font-medium text-right">Passed</th><th className="py-1 font-medium text-right">Pass rate</th>
+              </tr></thead>
+              <tbody>{rows.map(r => (
+                <tr key={r.level} className="border-t border-slate-200 text-slate-700">
+                  <td className="py-1 pr-3 font-medium">{r.level}</td><td className="py-1 pr-3 text-right">{r.courses}</td>
+                  <td className="py-1 pr-3 text-right">{r.attended}</td><td className="py-1 pr-3 text-right">{r.passed}</td>
+                  <td className="py-1 text-right">{r.rate == null ? "—" : `${r.rate}%`}</td>
+                </tr>))}</tbody>
+            </table>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <p className="text-[11px] font-semibold text-slate-600 mb-1.5">Coaches attended, by level</p>
+              <div className="space-y-1.5">{rows.map(r => (
+                <div key={r.level} className="flex items-center gap-2"><span className="text-[11px] text-slate-600 w-28 shrink-0 truncate">{r.level}</span>
+                  <Bar pct={(r.attended / maxAttended) * 100} text={String(r.attended)} /></div>))}</div>
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold text-slate-600 mb-1.5">Pass rate, by level</p>
+              <div className="space-y-1.5">{rows.map(r => (
+                <div key={r.level} className="flex items-center gap-2"><span className="text-[11px] text-slate-600 w-28 shrink-0 truncate">{r.level}</span>
+                  <Bar pct={r.rate || 0} text={r.rate == null ? "—" : `${r.rate}% (${r.passed}/${r.attended})`} /></div>))}</div>
+            </div>
+          </div>
+          <p className="text-[10px] text-slate-500">Attended = coaches with any attendance recorded. Passed = attendance 100%, all coursework complete, no unresolved Not Yet Competent.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function HistoryTab({ coaches, educators, observations, completedTasks, coachId, setCoachId, cetFilter, setCetFilter, onView, onClearHistory, onDeleteObservation, onDataRestored, adminSettings, saveAdminSettings, closedCourseNumbers = [], adminLockouts, recordAdminAttempt, autoOpenAdmin, onAutoOpenHandled, session }) {
   const [courseNumberFilter, setCourseNumberFilter] = useState("");
   const [courseTypeFilter, setCourseTypeFilter] = useState("");
@@ -14377,6 +14504,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
   // Closed courses are tucked away so long-running admins don't show lines of finished courses.
   const [showClosedFor, setShowClosedFor] = useState(() => new Set());
   const [showClosedOptions, setShowClosedOptions] = useState(false);
+  const [mfSummaryKey, setMfSummaryKey] = useState(null);
   const isClosedCourse = (n) => (closedCourseNumbers || []).some(c => String(c) === String(n));
   const [editAdminMfSelection, setEditAdminMfSelection] = useState([]);
   const [editAdminCoordMfs, setEditAdminCoordMfs] = useState([]);
@@ -15330,7 +15458,16 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                       const color = mf ? mf.color : "#475569";
                       return (
                         <div className="w-full mt-1">
-                          <span className="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full text-white" style={{ background: color }}>{label}</span>
+                          {mf ? (
+                            <button type="button" onClick={() => setMfSummaryKey(mfSummaryKey === mf.key ? null : mf.key)} aria-expanded={mfSummaryKey === mf.key}
+                              title="Show course summary for this federation"
+                              className="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full text-white hover:opacity-90" style={{ background: color }}>
+                              {label} {mfSummaryKey === mf.key ? "▾" : "▸"}
+                            </button>
+                          ) : (
+                            <span className="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full text-white" style={{ background: color }}>{label}</span>
+                          )}
+                          {mf && mfSummaryKey === mf.key && <MfSummaryPanel mfKey={mf.key} completedTasks={completedTasks} coaches={coaches} />}
                         </div>
                       );
                     })()}

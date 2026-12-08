@@ -52,7 +52,16 @@ export async function POST(request) {
     if (!TABLES.has(table)) return deny(403, "Not allowed.");
     const scope = SCOPED_TABLES.has(table) ? await scopeFor(s) : null;
     if (scope) await loadScopeContext(sb, scope, table);
-    const visible = (rows) => (scope ? (rows || []).filter((r) => rowVisible(scope, table, { ...r.data, id: r.id })) : rows || []);
+    // Compliance details (WWCC number and expiry, First Aid expiry) are for admins and the
+    // CET themselves. Another CET in the same federation never receives them.
+    const PRIVATE_CET_FIELDS = ["wwccNumber", "wwccExpiry", "firstAidExpiry"];
+    const redact = (r) => {
+      if (table !== "cets" || s.kind !== "cet" || String(r.id) === String(scope && scope.id)) return r;
+      const data = { ...(r.data || {}) };
+      PRIVATE_CET_FIELDS.forEach((k) => { delete data[k]; });
+      return { ...r, data };
+    };
+    const visible = (rows) => (scope ? (rows || []).filter((r) => rowVisible(scope, table, { ...r.data, id: r.id })).map(redact) : rows || []);
     if (b.op === "list") {
       const { data, error } = await sb.from(table).select("id, data");
       if (error) throw error;
