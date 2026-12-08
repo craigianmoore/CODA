@@ -936,13 +936,13 @@ function fmtGbDate(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
 }
-// "none" = not recorded, "expired", "soon" (within 60 days), "ok".
+// "none" = not recorded, "expired", "soon" (within 30 days), "ok".
 function expiryStatus(iso) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return "none";
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const d = new Date(iso + "T00:00:00");
   const days = Math.round((d - today) / 86400000);
-  return days < 0 ? "expired" : days <= 60 ? "soon" : "ok";
+  return days < 0 ? "expired" : days <= 30 ? "soon" : "ok";
 }
 const EXPIRY_STYLE = { none: "bg-slate-100 text-slate-500", expired: "bg-red-100 text-red-700", soon: "bg-amber-100 text-amber-800", ok: "bg-emerald-100 text-emerald-700" };
 function ExpiryChip({ label, iso }) {
@@ -14368,34 +14368,41 @@ function DataImportTool({ onImported }) {
   );
 }
 
-// Admin reminder list: CETs whose WWCC or First Aid has expired or expires within 60 days.
+// Admin compliance reminders. Nothing shows unless a WWCC or First Aid date has expired or
+// expires within 30 days; the full list of every CET's dates sits in a collapsed dropdown.
 function ComplianceReminders({ educators }) {
-  const items = [];
-  let missing = 0;
+  const all = [];
   (educators || []).forEach(c => {
     [["WWCC", c.wwccExpiry], ["First Aid", c.firstAidExpiry]].forEach(([what, iso]) => {
-      const st = expiryStatus(iso);
-      if (st === "none") missing++;
-      else if (st === "expired" || st === "soon") items.push({ id: c.id + what, name: c.name, what, iso, st });
+      all.push({ id: c.id + what, name: c.name, what, iso: iso || "", st: expiryStatus(iso) });
     });
   });
-  items.sort((a, b) => a.iso.localeCompare(b.iso));
+  const due = all.filter(i => i.st === "expired" || i.st === "soon").sort((a, b) => a.iso.localeCompare(b.iso));
+  const rest = [...all].sort((a, b) => a.name.localeCompare(b.name) || a.what.localeCompare(b.what));
+  const statusText = (i) => i.st === "none" ? "not recorded" : `${i.st === "expired" ? "expired" : "expires"} ${fmtGbDate(i.iso)}`;
   return (
-    <div className="border-t border-slate-100 pt-3">
-      <p className="text-sm font-semibold text-slate-800 mb-1">CET compliance reminders</p>
-      <p className="text-xs text-slate-500 mb-2">WWCC and First Aid that have expired or expire within 60 days. Update dates in Logistics → CETs → Edit.</p>
-      {items.length === 0 ? (
-        <p className="text-xs text-emerald-700">Nothing expired or expiring soon.</p>
-      ) : (
-        <div className="flex flex-wrap gap-1.5">
-          {items.map(i => (
-            <span key={i.id} className={`text-xs font-medium px-2.5 py-1 rounded-full ${EXPIRY_STYLE[i.st]}`}>
-              {i.name} · {i.what} {i.st === "expired" ? "expired" : "expires"} {fmtGbDate(i.iso)}
-            </span>
-          ))}
+    <div className="border-t border-slate-100 pt-3 space-y-2">
+      {due.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2" role="alert">
+          <p className="text-sm font-semibold text-amber-900">{due.length} CET compliance date{due.length === 1 ? "" : "s"} expired or expiring within 30 days</p>
+          <div className="flex flex-wrap gap-1.5 mt-1.5">
+            {due.map(i => (
+              <span key={i.id} className={`text-xs font-medium px-2.5 py-1 rounded-full ${EXPIRY_STYLE[i.st]}`}>{i.name} · {i.what} {statusText(i)}</span>
+            ))}
+          </div>
         </div>
       )}
-      {missing > 0 && <p className="text-[11px] text-slate-500 mt-1.5">{missing} date{missing === 1 ? "" : "s"} not yet recorded across your CETs.</p>}
+      <details className="group">
+        <summary className="text-xs font-semibold text-slate-600 cursor-pointer select-none">All CET WWCC and First Aid dates ({rest.length / 2 || 0} CETs)</summary>
+        <div className="mt-2 max-h-64 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
+          {rest.length === 0 ? <p className="text-xs text-slate-500 p-2">No CETs yet.</p> : rest.map(i => (
+            <div key={i.id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs">
+              <span className="text-slate-700">{i.name} · {i.what}</span>
+              <span className={`font-semibold px-2 py-0.5 rounded-full ${EXPIRY_STYLE[i.st]}`}>{statusText(i)}</span>
+            </div>
+          ))}
+        </div>
+      </details>
     </div>
   );
 }
