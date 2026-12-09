@@ -8806,7 +8806,8 @@ function currentPairBlock(courseTitle, records, courseNumber, closedCourseBlocks
 
 function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCompletedTasks, canEdit, onNeedAuth }) {
   const [block, setBlock] = useState(initialBlock && blockOptions.includes(initialBlock) ? initialBlock : (blockOptions[0] || "Course"));
-  const [mode, setMode] = useState(null); // null | "plan"
+  const [mode, setMode] = useState(null); // null | "plan" (replace all) | "add" (add to the existing pairs)
+  const [history, setHistory] = useState([]); // snapshots for Undo, newest last (kept while this panel is open)
   const [oddChoice, setOddChoice] = useState(null); // { shuffled } while the CET decides what to do with an odd candidate
   const [rows, setRows] = useState([{ head: "", a1: "", a2: "" }]);
   const [msg, setMsg] = useState("");
@@ -8821,20 +8822,29 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
   const unpaired = cands.filter(c => !entryOf(c));
   const hasPairs = heads.length > 0;
 
-  async function apply(entries, clearIds) {
+  async function apply(entries, clearIds, undoSnap) {
     if (!canEdit) { onNeedAuth && onNeedAuth(); return; }
     setBusy(true); setMsg("");
     try {
       const ids = new Set(group.records.map(r => r.id));
+      // Remember how this block looked before the change so Undo can put it back.
+      const snap = { block, prev: {} };
+      completedTasks.forEach(t => { if (ids.has(t.id)) snap.prev[t.id] = (t.pairBlocks || {})[block] || null; });
       const next = completedTasks.map(t => {
         if (!ids.has(t.id)) return t;
         const pb = { ...(t.pairBlocks || {}) };
-        if (clearIds.has(t.coachId)) delete pb[block];
-        if (entries[t.coachId]) pb[block] = entries[t.coachId];
+        if (undoSnap) {
+          const was = undoSnap.prev[t.id];
+          if (was) pb[undoSnap.block] = was; else delete pb[undoSnap.block];
+        } else {
+          if (clearIds.has(t.coachId)) delete pb[block];
+          if (entries[t.coachId]) pb[block] = entries[t.coachId];
+        }
         return { ...t, pairBlocks: pb, updatedAt: new Date().toISOString() };
       });
       await saveCompletedTasks(next, { changedOnly: true });
-      setMsg("Pairs saved.");
+      if (undoSnap) setHistory(h => h.slice(0, -1)); else setHistory(h => [...h.slice(-19), snap]);
+      setMsg(undoSnap ? "Last change undone." : "Pairs saved.");
     } catch (e) {
       setMsg(`Could not save the pairs (${(e && e.message) || "unknown error"}). Try again.`);
     }
@@ -8867,14 +8877,24 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
 
   // Planned pairing: the CET picks head and assistant(s) from those not already used in the rows.
   const used = new Set(rows.flatMap(r => [r.head, r.a1, r.a2]).filter(Boolean));
-  const optionsFor = (cur) => cands.filter(c => !used.has(c.coachId) || c.coachId === cur);
+  const pickFrom = mode === "add" ? unpaired : cands;
+  const optionsFor = (cur) => pickFrom.filter(c => !used.has(c.coachId) || c.coachId === cur);
   function savePlan() {
+    const adding = mode === "add";
     const good = rows.filter(r => r.head && r.a1);
     if (good.length === 0) { setMsg("Pick a head coach and an assistant for at least one pair."); return; }
-    if (hasPairs && !window.confirm(`Replace the existing pairs for ${block}?`)) return;
+    if (!adding && hasPairs && !window.confirm(`Replace the existing pairs for ${block}?`)) return;
     const byId = Object.fromEntries(cands.map(c => [c.coachId, c]));
     const groups = good.map(r => ({ head: byId[r.head], assistants: [byId[r.a1], r.a2 ? byId[r.a2] : null].filter(Boolean) }));
-    apply(pairEntriesFromGroups(groups), new Set(cands.map(c => c.coachId))).then(() => { setMode(null); setRows([{ head: "", a1: "", a2: "" }]); });
+    // Adding keeps every existing pair; only the newly picked coaches are touched.
+    const touched = adding ? new Set(groups.flatMap(g => [g.head, ...g.assistants]).map(c => c.coachId)) : new Set(cands.map(c => c.coachId));
+    apply(pairEntriesFromGroups(groups), touched).then(() => { setMode(null); setRows([{ head: "", a1: "", a2: "" }]); });
+  }
+  function undoLast() {
+    const snap = history[history.length - 1];
+    if (!snap) return;
+    if (snap.block !== block) setBlock(snap.block);
+    apply({}, new Set(), snap);
   }
 
   function swapRoles(headCand) {
@@ -8910,7 +8930,9 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
         {!canEdit && <p className="text-[11px] text-amber-700">Pairs can be set by the CET on this course or an admin with access to it. Unlock Progress Tracking with your admin PIN to edit.</p>}
         <div className="flex gap-2 flex-wrap">
           <button type="button" disabled={busy || !canEdit} onClick={startRandom} className="text-xs font-semibold bg-indigo-600 text-white px-3 py-1.5 rounded-lg disabled:opacity-40">Random pairing</button>
-          <button type="button" disabled={busy || !canEdit} onClick={() => { setMode(mode === "plan" ? null : "plan"); setOddChoice(null); setMsg(""); }} className="text-xs font-semibold border border-indigo-300 text-indigo-700 px-3 py-1.5 rounded-lg disabled:opacity-40">Plan pairs</button>
+          <button type="button" disabled={busy || !canEdit} onClick={() => { setMode(mode === "plan" ? null : "plan"); setRows([{ head: "", a1: "", a2: "" }]); setOddChoice(null); setMsg(""); }} className="text-xs font-semibold border border-indigo-300 text-indigo-700 px-3 py-1.5 rounded-lg disabled:opacity-40">Plan pairs</button>
+          {hasPairs && unpaired.length >= 2 && <button type="button" disabled={busy || !canEdit} onClick={() => { setMode(mode === "add" ? null : "add"); setRows([{ head: "", a1: "", a2: "" }]); setOddChoice(null); setMsg(""); }} className="text-xs font-semibold border border-emerald-300 text-emerald-700 px-3 py-1.5 rounded-lg disabled:opacity-40">Add a pair</button>}
+          {history.length > 0 && <button type="button" disabled={busy || !canEdit} onClick={undoLast} className="text-xs font-semibold border border-slate-300 text-slate-700 px-3 py-1.5 rounded-lg disabled:opacity-40">Undo last change</button>}
           {hasPairs && <button type="button" disabled={busy || !canEdit} onClick={clearAll} className="text-xs font-semibold text-red-600 px-2 py-1.5 disabled:opacity-40">Clear {block}</button>}
         </div>
         {oddChoice && (
@@ -8923,9 +8945,9 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
             </div>
           </div>
         )}
-        {mode === "plan" && (
+        {(mode === "plan" || mode === "add") && (
           <div className="space-y-2">
-            <p className="text-[11px] text-slate-500">Choose a head coach and an assistant for each pair. Add a second assistant only if you want a group of three.</p>
+            <p className="text-[11px] text-slate-500">{mode === "add" ? "Choose a head coach and an assistant from the unpaired candidates. Your existing pairs stay as they are." : "Choose a head coach and an assistant for each pair."} Add a second assistant only if you want a group of three.</p>
             {rows.map((r, i) => (
               <div key={i} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {[["head", "Head coach"], ["a1", "Assistant"], ["a2", "Second assistant (optional)"]].map(([k, label]) => (
