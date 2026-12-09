@@ -3560,6 +3560,8 @@ function Dashboard({ coaches, educators, observations, courses, drafts, allDraft
 function CourseTrackingSections({ coaches, completedTasks, saveCompletedTasks, closedCourseNumbers, saveClosedCourseNumbers, goHistory, openCompletedTaskFn, session, observations, onViewReport, onEditDraft }) {
   const [expandedCourse, setExpandedCourse] = useState(null);
   const [completedCoursesExpanded, setCompletedCoursesExpanded] = useState(false);
+  const [openCoursesExpanded, setOpenCoursesExpanded] = useState(false);
+  const [outstandingExpanded, setOutstandingExpanded] = useState(false);
   const [expandedIncompleteCourse, setExpandedIncompleteCourse] = useState(null);
   const [expandedOpenCourse, setExpandedOpenCourse] = useState(null);
   const [expandedOpenMfs, setExpandedOpenMfs] = useState(() => new Set());
@@ -3699,10 +3701,13 @@ function CourseTrackingSections({ coaches, completedTasks, saveCompletedTasks, c
   return (
     <div className="space-y-6">
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-100">
-          <h3 className="font-semibold text-slate-800 text-sm">Open Courses</h3>
-        </div>
-        {openGroups.length === 0 ? (
+        <button onClick={() => setOpenCoursesExpanded(v => !v)} type="button"
+          className="w-full flex items-center gap-2 text-left px-5 py-3 border-b border-slate-100 hover:bg-slate-50 transition-colors">
+          <ChevronRight className={`w-4 h-4 text-slate-500 transition-transform shrink-0 ${openCoursesExpanded ? "rotate-90" : ""}`} />
+          <h3 className="font-semibold text-slate-800 text-sm flex-1">Open Courses</h3>
+          <span className="text-xs text-slate-500">{openGroups.length} course{openGroups.length === 1 ? "" : "s"}</span>
+        </button>
+        {openCoursesExpanded && (openGroups.length === 0 ? (
           <div className="p-6 text-center text-slate-500 text-sm">No open courses yet — these appear once a Coaches Progress record has a Course Number / Name set.</div>
         ) : (
           <div className="divide-y divide-slate-100">
@@ -3846,7 +3851,7 @@ function CourseTrackingSections({ coaches, completedTasks, saveCompletedTasks, c
               );
             })}
           </div>
-        )}
+        ))}
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
@@ -3907,11 +3912,16 @@ function CourseTrackingSections({ coaches, completedTasks, saveCompletedTasks, c
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-100">
-          <h3 className="font-semibold text-slate-800 text-sm">Outstanding Coaches</h3>
-          <p className="text-xs text-slate-500">Coaches from Closed Courses who still have outstanding attendance or coursework.</p>
-        </div>
-        {incompleteByCourse.length === 0 ? (
+        <button onClick={() => setOutstandingExpanded(v => !v)} type="button"
+          className="w-full flex items-center gap-2 text-left px-5 py-3 border-b border-slate-100 hover:bg-slate-50 transition-colors">
+          <ChevronRight className={`w-4 h-4 text-slate-500 transition-transform shrink-0 ${outstandingExpanded ? "rotate-90" : ""}`} />
+          <div className="flex-1 min-w-0">
+            <h3 className="font-semibold text-slate-800 text-sm">Outstanding Coaches</h3>
+            <p className="text-xs text-slate-500">Coaches from Closed Courses who still have outstanding attendance or coursework.</p>
+          </div>
+          <span className="text-xs text-slate-500 whitespace-nowrap">{incompleteByCourse.reduce((n, g) => n + g.entries.length, 0)} incomplete</span>
+        </button>
+        {outstandingExpanded && (incompleteByCourse.length === 0 ? (
           <div className="p-6 text-center text-slate-500 text-sm">No outstanding coaches on any completed course.</div>
         ) : (
           <div className="divide-y divide-slate-100">
@@ -3972,7 +3982,7 @@ function CourseTrackingSections({ coaches, completedTasks, saveCompletedTasks, c
               );
             })}
           </div>
-        )}
+        ))}
       </div>
     </div>
   );
