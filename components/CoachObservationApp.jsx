@@ -7045,6 +7045,8 @@ function LibraryCard({ c, session, proposals, saveProposals }) {
 
 function RiskLibraryTab({ catalogue, session, rapaProposals, saveRapaProposals }) {
   const [q, setQ] = useState("");
+  const [ratingsOpen, setRatingsOpen] = useState(false);
+  const [risksOpen, setRisksOpen] = useState(false);
   const needle = q.trim().toLowerCase();
   const items = Object.entries(catalogue || {})
     .map(([key, c]) => ({ key, ...c }))
@@ -7055,8 +7057,15 @@ function RiskLibraryTab({ catalogue, session, rapaProposals, saveRapaProposals }
         <h2 className="text-xl font-bold text-slate-900">Risk Library</h2>
         <p className="text-sm text-slate-500">Risks already assessed, with their standard controls and ratings. Use it as a reference when a decision is tricky.</p>
       </div>
-      <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-        <p className="text-sm font-semibold text-slate-900">How to read the ratings</p>
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <button onClick={() => setRatingsOpen(v => !v)} type="button"
+          className="w-full flex items-center gap-2 text-left px-5 py-3 hover:bg-slate-50 transition-colors">
+          <ChevronRight className={`w-4 h-4 text-slate-500 transition-transform shrink-0 ${ratingsOpen ? "rotate-90" : ""}`} />
+          <h3 className="font-semibold text-slate-800 text-sm flex-1">How to read the ratings</h3>
+          <span className="text-xs text-slate-500"></span>
+        </button>
+        {ratingsOpen && (
+      <div className="p-4 space-y-3 border-t border-slate-100">
         <p className="text-xs text-slate-600"><span className="font-semibold text-slate-700">Initial Risk:</span> how serious the risk is before any action is taken, as if nothing was done about it.</p>
         <p className="text-xs text-slate-600"><span className="font-semibold text-slate-700">After Action:</span> how serious the risk still is once the actions (controls) below are in place. It is what is left over, so it should be lower than the Initial Risk.</p>
         <p className="text-xs text-slate-500">Think of a wet, slippery floor: unmarked it is a High Initial Risk; after a wet-floor sign, a mop and non-slip mats it drops to Low After Action.</p>
@@ -7083,15 +7092,29 @@ function RiskLibraryTab({ catalogue, session, rapaProposals, saveRapaProposals }
           </table>
         </div>
       </div>
-      <div className="relative">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search risks, hazards or controls" className="w-full border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-sm" />
+        )}
       </div>
-      {items.length === 0 ? (
-        <p className="text-sm text-slate-500">No risks match your search.</p>
-      ) : items.map(c => (
-        <LibraryCard key={c.key} c={c} session={session} proposals={rapaProposals} saveProposals={saveRapaProposals} />
-      ))}
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <button onClick={() => setRisksOpen(v => !v)} type="button"
+          className="w-full flex items-center gap-2 text-left px-5 py-3 hover:bg-slate-50 transition-colors">
+          <ChevronRight className={`w-4 h-4 text-slate-500 transition-transform shrink-0 ${risksOpen ? "rotate-90" : ""}`} />
+          <h3 className="font-semibold text-slate-800 text-sm flex-1">Risks</h3>
+          <span className="text-xs text-slate-500">{items.length}</span>
+        </button>
+        {risksOpen && (
+        <div className="p-4 space-y-3 border-t border-slate-100">
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search risks, hazards or controls" className="w-full border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-sm" />
+          </div>
+          {items.length === 0 ? (
+            <p className="text-sm text-slate-500">No risks match your search.</p>
+          ) : items.map(c => (
+            <LibraryCard key={c.key} c={c} session={session} proposals={rapaProposals} saveProposals={saveRapaProposals} />
+          ))}
+        </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -7102,6 +7125,8 @@ function RapaTab({ session, educators, adminSettings, adminLockouts, recordAdmin
 
   const catalogue = rapaCatalogue || RAPA_DEFAULT_CATALOGUE;
   const [subTab, setSubTab] = useState("newra");
+  const [raListOpen, setRaListOpen] = useState(false);
+  const [irListOpen, setIrListOpen] = useState(false);
 
   // Executive Manager access — mapped to CODA's MA Admin. Shared
   // across every admin-gated action in this tab once unlocked.
@@ -7618,9 +7643,16 @@ function RapaTab({ session, educators, adminSettings, adminLockouts, recordAdmin
       )}
 
       {subTab === "myras" && (
-        <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <p className="text-sm font-semibold text-slate-800">Saved Risk Assessments</p>
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <button onClick={() => setRaListOpen(v => !v)} type="button"
+          className="w-full flex items-center gap-2 text-left px-5 py-3 hover:bg-slate-50 transition-colors">
+          <ChevronRight className={`w-4 h-4 text-slate-500 transition-transform shrink-0 ${raListOpen ? "rotate-90" : ""}`} />
+          <h3 className="font-semibold text-slate-800 text-sm flex-1">Saved Risk Assessments</h3>
+          <span className="text-xs text-slate-500">{raFiltered.length}</span>
+        </button>
+        {raListOpen && (
+        <div className="p-4 space-y-3 border-t border-slate-100">
+          <div className="flex items-center justify-end gap-2 flex-wrap">
             <input value={raSearch} onChange={e => setRaSearch(e.target.value)} placeholder="Search session or CET..." className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs w-56" />
           </div>
           {raFiltered.length === 0 ? (
@@ -7641,6 +7673,8 @@ function RapaTab({ session, educators, adminSettings, adminLockouts, recordAdmin
               ))}
             </div>
           )}
+        </div>
+        )}
         </div>
       )}
 
@@ -7797,9 +7831,16 @@ function RapaTab({ session, educators, adminSettings, adminLockouts, recordAdmin
       )}
 
       {subTab === "incidents" && (
-        <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <p className="text-sm font-semibold text-slate-800">Submitted Incident Reports</p>
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <button onClick={() => setIrListOpen(v => !v)} type="button"
+          className="w-full flex items-center gap-2 text-left px-5 py-3 hover:bg-slate-50 transition-colors">
+          <ChevronRight className={`w-4 h-4 text-slate-500 transition-transform shrink-0 ${irListOpen ? "rotate-90" : ""}`} />
+          <h3 className="font-semibold text-slate-800 text-sm flex-1">Submitted Incident Reports</h3>
+          <span className="text-xs text-slate-500">{irFiltered.length}</span>
+        </button>
+        {irListOpen && (
+        <div className="p-4 space-y-3 border-t border-slate-100">
+          <div className="flex items-center justify-end gap-2 flex-wrap">
             <input value={irSearch} onChange={e => setIrSearch(e.target.value)} placeholder="Search course or venue..." className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs w-56" />
           </div>
           {irFiltered.length === 0 ? (
@@ -7817,6 +7858,8 @@ function RapaTab({ session, educators, adminSettings, adminLockouts, recordAdmin
               ))}
             </div>
           )}
+        </div>
+        )}
         </div>
       )}
 
@@ -8261,6 +8304,7 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
 
   const rateOptions3 = ["Referenced and applied effectively", "Partially evidenced", "Not evidenced"];
 
+  const [cetHistoryOpen, setCetHistoryOpen] = useState(false);
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -8272,7 +8316,7 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
           className="flex items-center gap-1.5 text-sm font-semibold text-slate-700 border border-slate-300 px-3 py-2 rounded-lg hover:bg-slate-100 whitespace-nowrap">
           <Settings className="w-4 h-4" /> Manage Assessors
         </button>
-        <button onClick={() => { const el = document.getElementById("cet-history"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }}
+        <button onClick={() => { setCetHistoryOpen(true); setTimeout(() => { const el = document.getElementById("cet-history"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); }}
           className="flex items-center gap-1.5 text-sm font-semibold text-indigo-700 border border-indigo-200 px-3 py-2 rounded-lg hover:bg-indigo-50 whitespace-nowrap">
           <FileText className="w-4 h-4" /> History &amp; search ({cetAssessments.length})
         </button>
@@ -8613,9 +8657,16 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
         <p className="text-xs text-slate-500 mt-2">Save &amp; Return keeps this as a draft — nothing needs to be complete yet. Save &amp; Submit finalises it and starts a fresh form.</p>
       </div>
 
-      <div id="cet-history" className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <p className="text-sm font-semibold text-slate-800">History ({cetAssessments.length})</p>
+      <div id="cet-history" className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <button onClick={() => setCetHistoryOpen(v => !v)} type="button"
+          className="w-full flex items-center gap-2 text-left px-5 py-3 hover:bg-slate-50 transition-colors">
+          <ChevronRight className={`w-4 h-4 text-slate-500 transition-transform shrink-0 ${cetHistoryOpen ? "rotate-90" : ""}`} />
+          <h3 className="font-semibold text-slate-800 text-sm flex-1">History</h3>
+          <span className="text-xs text-slate-500">{cetAssessments.length}</span>
+        </button>
+        {cetHistoryOpen && (
+        <div className="p-4 space-y-3 border-t border-slate-100">
+        <div className="flex items-center justify-end gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
             <input value={historySearch} onChange={e => setHistorySearch(e.target.value)} placeholder="Search CET or course..."
               className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs w-56" />
@@ -8694,6 +8745,8 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
             <button onClick={() => deleteRecord(confirmDeleteId)} className="text-xs font-semibold text-red-700 hover:text-red-800 whitespace-nowrap">Delete</button>
             <button onClick={() => setConfirmDeleteId(null)} className="text-xs text-slate-500 hover:text-slate-700 whitespace-nowrap">Cancel</button>
           </div>
+        )}
+        </div>
         )}
       </div>
     </div>
