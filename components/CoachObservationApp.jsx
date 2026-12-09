@@ -8818,7 +8818,10 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
   group.records.forEach(r => { if (r.coachId && !cands.some(c => c.coachId === r.coachId)) cands.push({ coachId: r.coachId, coachName: r.coachName || "Coach", rec: r }); });
   cands.sort((a, b) => a.coachName.localeCompare(b.coachName));
   const entryOf = (c) => ((c.rec.pairBlocks || {})[block]) || null;
-  const heads = cands.filter(c => entryOf(c) && entryOf(c).role === "head");
+  // Numbered in the order the pairs were made, so adding a pair puts it at the end instead of renumbering the rest.
+  const pairSeq = (c) => { const e = entryOf(c); const m = /-(\d+)$/.exec((e && e.groupId) || ""); return m ? Number(m[1]) : 0; };
+  const heads = cands.filter(c => entryOf(c) && entryOf(c).role === "head")
+    .sort((a, b) => String(entryOf(a).at || "").localeCompare(String(entryOf(b).at || "")) || pairSeq(a) - pairSeq(b) || a.coachName.localeCompare(b.coachName));
   const unpaired = cands.filter(c => !entryOf(c));
   const hasPairs = heads.length > 0;
 
@@ -8970,11 +8973,11 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
         <div>
           <p className="text-[11px] font-semibold text-slate-600 mb-1">{block}: {heads.length === 0 ? "no pairs set yet" : `${heads.length} pair${heads.length === 1 ? "" : "s"}`}</p>
           <div className="space-y-1">
-            {heads.map(h => {
+            {heads.map((h, idx) => {
               const e = entryOf(h);
               return (
                 <div key={h.coachId} className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs">
-                  <span className="text-slate-800"><strong>{h.coachName}</strong> <span className="text-slate-500">(head)</span> with {e.partners.map(p => p.name).join(" and ")} <span className="text-slate-500">(assistant{e.partners.length > 1 ? "s" : ""})</span></span>
+                  <span className="text-slate-800"><span className="inline-block min-w-[1.5rem] font-semibold text-slate-500">{idx + 1}.</span> <strong>{h.coachName}</strong> <span className="text-slate-500">(head)</span> with {e.partners.map(p => p.name).join(" and ")} <span className="text-slate-500">(assistant{e.partners.length > 1 ? "s" : ""})</span></span>
                   <span className="flex gap-2 shrink-0">
                     {e.partners.length === 1 && <button type="button" disabled={busy || !canEdit} onClick={() => swapRoles(h)} className="font-semibold text-indigo-600 disabled:opacity-40">Swap roles</button>}
                     <button type="button" disabled={busy || !canEdit} onClick={() => clearPair(h)} className="text-slate-500 hover:text-red-600 disabled:opacity-40">Remove</button>
