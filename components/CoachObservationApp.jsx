@@ -4904,9 +4904,10 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
                 (completedTasks || []).forEach(t => {
                   const key = cnKey(t.courseNumber);
                   if (!key || seen.has(key)) return;
-                  seen.set(key, [t.courseNumber, t.courseTitle].filter(Boolean).join(" — "));
+                  seen.set(key, { courseNumber: t.courseNumber, label: [t.courseNumber, t.courseTitle].filter(Boolean).join(" — ") });
                 });
-                return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1])).map(([k, label]) => <option key={k} value={k}>{label}</option>);
+                // Newest first (highest course number on top), same order as the rest of the app.
+                return [...seen.entries()].sort((a, b) => courseNumericSort(a[1], b[1])).map(([k, v]) => <option key={k} value={k}>{v.label}</option>);
               })()}
             </select>
             <select value={mfFilter} onChange={e => setMfFilter(e.target.value)} className="border border-slate-300 rounded-lg px-3 py-2.5 text-sm bg-white">
