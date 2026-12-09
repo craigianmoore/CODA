@@ -8769,7 +8769,7 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
 // Stored on each candidate's Coaches Progress record:
 //   pairBlocks[block] = { role: "head" | "assistant", partners: [{ id, name }], groupId, at }
 // B and A Diploma pair per block (Block 1-3); C Diploma and other courses use one "Course" block.
-const PAIR_ROLE_LABEL = { head: "Head coach", assistant: "Assistant" };
+const PAIR_ROLE_LABEL = { head: "Head coach", assistant: "Assistant", solo: "On their own" };
 function pairBlockKeyFor(courseTitle, diplomaBlock) {
   return (isBDiploma(courseTitle) || isADiploma(courseTitle)) ? (diplomaBlock || "") : "Course";
 }
@@ -8807,6 +8807,9 @@ function currentPairBlock(courseTitle, records, courseNumber, closedCourseBlocks
 function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCompletedTasks, canEdit, onNeedAuth }) {
   const [block, setBlock] = useState(initialBlock && blockOptions.includes(initialBlock) ? initialBlock : (blockOptions[0] || "Course"));
   const [mode, setMode] = useState(null); // null | "plan" (replace all) | "add" (add to the existing pairs)
+  const [soloPick, setSoloPick] = useState("");
+  const [joinPick, setJoinPick] = useState("");
+  const [joinTarget, setJoinTarget] = useState("");
   const [history, setHistory] = useState([]); // snapshots for Undo, newest last (kept while this panel is open)
   const [oddChoice, setOddChoice] = useState(null); // { shuffled } while the CET decides what to do with an odd candidate
   const [rows, setRows] = useState([{ head: "", a1: "", a2: "" }]);
@@ -8820,7 +8823,7 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
   const entryOf = (c) => ((c.rec.pairBlocks || {})[block]) || null;
   // Numbered in the order the pairs were made, so adding a pair puts it at the end instead of renumbering the rest.
   const pairSeq = (c) => { const e = entryOf(c); const m = /-(\d+)$/.exec((e && e.groupId) || ""); return m ? Number(m[1]) : 0; };
-  const heads = cands.filter(c => entryOf(c) && entryOf(c).role === "head")
+  const heads = cands.filter(c => entryOf(c) && (entryOf(c).role === "head" || entryOf(c).role === "solo"))
     .sort((a, b) => String(entryOf(a).at || "").localeCompare(String(entryOf(b).at || "")) || pairSeq(a) - pairSeq(b) || a.coachName.localeCompare(b.coachName));
   const unpaired = cands.filter(c => !entryOf(c));
   const hasPairs = heads.length > 0;
@@ -8893,6 +8896,30 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
     const touched = adding ? new Set(groups.flatMap(g => [g.head, ...g.assistants]).map(c => c.coachId)) : new Set(cands.map(c => c.coachId));
     apply(pairEntriesFromGroups(groups), touched).then(() => { setMode(null); setRows([{ head: "", a1: "", a2: "" }]); });
   }
+  // An individual goes on the list on their own (they can be matched with someone later).
+  function addSolo() {
+    const c = cands.find(x => x.coachId === soloPick);
+    if (!c) { setMsg("Pick a coach to add."); return; }
+    const entry = { role: "solo", partners: [], groupId: `${Date.now().toString(36)}-0`, at: new Date().toISOString() };
+    apply({ [c.coachId]: entry }, new Set([c.coachId])).then(() => setSoloPick(""));
+  }
+  // An unpaired individual joins an existing pair (or an individual on their own): the pair becomes a group of three, or the individual becomes a pair.
+  function joinExisting() {
+    const c = cands.find(x => x.coachId === joinPick);
+    const head = cands.find(x => x.coachId === joinTarget);
+    if (!c || !head) { setMsg("Pick a coach and the pair they should join."); return; }
+    const he = entryOf(head);
+    const members = [head, ...he.partners.map(p => cands.find(x => x.coachId === p.id)).filter(Boolean), c];
+    const out = {};
+    members.forEach((m, i) => {
+      out[m.coachId] = {
+        role: i === 0 ? "head" : "assistant",
+        partners: members.filter(x => x.coachId !== m.coachId).map(x => ({ id: x.coachId, name: x.coachName })),
+        groupId: he.groupId, at: he.at,
+      };
+    });
+    apply(out, new Set()).then(() => { setJoinPick(""); setJoinTarget(""); });
+  }
   function undoLast() {
     const snap = history[history.length - 1];
     if (!snap) return;
@@ -8934,7 +8961,7 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
         <div className="flex gap-2 flex-wrap">
           <button type="button" disabled={busy || !canEdit} onClick={startRandom} className="text-xs font-semibold bg-indigo-600 text-white px-3 py-1.5 rounded-lg disabled:opacity-40">Random pairing</button>
           <button type="button" disabled={busy || !canEdit} onClick={() => { setMode(mode === "plan" ? null : "plan"); setRows([{ head: "", a1: "", a2: "" }]); setOddChoice(null); setMsg(""); }} className="text-xs font-semibold border border-indigo-300 text-indigo-700 px-3 py-1.5 rounded-lg disabled:opacity-40">Plan pairs</button>
-          {hasPairs && unpaired.length >= 2 && <button type="button" disabled={busy || !canEdit} onClick={() => { setMode(mode === "add" ? null : "add"); setRows([{ head: "", a1: "", a2: "" }]); setOddChoice(null); setMsg(""); }} className="text-xs font-semibold border border-emerald-300 text-emerald-700 px-3 py-1.5 rounded-lg disabled:opacity-40">Add a pair</button>}
+          {hasPairs && unpaired.length >= 1 && <button type="button" disabled={busy || !canEdit} onClick={() => { setMode(mode === "add" ? null : "add"); setRows([{ head: "", a1: "", a2: "" }]); setOddChoice(null); setMsg(""); }} className="text-xs font-semibold border border-emerald-300 text-emerald-700 px-3 py-1.5 rounded-lg disabled:opacity-40">Add a pair or individual</button>}
           {history.length > 0 && <button type="button" disabled={busy || !canEdit} onClick={undoLast} className="text-xs font-semibold border border-slate-300 text-slate-700 px-3 py-1.5 rounded-lg disabled:opacity-40">Undo last change</button>}
           {hasPairs && <button type="button" disabled={busy || !canEdit} onClick={clearAll} className="text-xs font-semibold text-red-600 px-2 py-1.5 disabled:opacity-40">Clear {block}</button>}
         </div>
@@ -8967,6 +8994,31 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
               <button type="button" disabled={busy} onClick={savePlan} className="text-xs font-semibold bg-slate-900 text-white px-3 py-1 rounded-lg disabled:opacity-40">Save pairs</button>
               <button type="button" onClick={() => setMode(null)} className="text-xs text-slate-500 px-2">Cancel</button>
             </div>
+            {mode === "add" && (
+              <div className="border-t border-slate-200 pt-2 space-y-2">
+                <p className="text-[11px] font-semibold text-slate-600">Or add one individual</p>
+                <div className="flex gap-2 flex-wrap items-center">
+                  <select value={soloPick} aria-label="Individual on their own" onChange={e => setSoloPick(e.target.value)} className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white">
+                    <option value="">Unpaired coach…</option>
+                    {unpaired.map(c => <option key={c.coachId} value={c.coachId}>{c.coachName}</option>)}
+                  </select>
+                  <button type="button" disabled={busy || !soloPick} onClick={addSolo} className="text-xs font-semibold border border-slate-300 text-slate-700 px-2.5 py-1 rounded-lg disabled:opacity-40">Add on their own</button>
+                </div>
+                <div className="flex gap-2 flex-wrap items-center">
+                  <select value={joinPick} aria-label="Individual to match" onChange={e => setJoinPick(e.target.value)} className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white">
+                    <option value="">Unpaired coach…</option>
+                    {unpaired.map(c => <option key={c.coachId} value={c.coachId}>{c.coachName}</option>)}
+                  </select>
+                  <span className="text-[11px] text-slate-500">joins</span>
+                  <select value={joinTarget} aria-label="Existing pair to join" onChange={e => setJoinTarget(e.target.value)} className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white">
+                    <option value="">Existing pair…</option>
+                    {heads.map((h, i) => <option key={h.coachId} value={h.coachId}>{i + 1}. {[h.coachName, ...entryOf(h).partners.map(p => p.name)].join(" & ")}</option>)}
+                  </select>
+                  <button type="button" disabled={busy || !joinPick || !joinTarget} onClick={joinExisting} className="text-xs font-semibold border border-emerald-300 text-emerald-700 px-2.5 py-1 rounded-lg disabled:opacity-40">Match them</button>
+                </div>
+                <p className="text-[11px] text-slate-500">Joining a pair makes a group of three; joining someone on their own makes a new pair. Existing pairs keep their place in the list.</p>
+              </div>
+            )}
           </div>
         )}
         {msg && <p className={`text-xs ${msg.startsWith("Could not") || msg.startsWith("Need") || msg.startsWith("Pick") ? "text-red-600" : "text-emerald-700"}`} role="status">{msg}</p>}
@@ -8977,7 +9029,7 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
               const e = entryOf(h);
               return (
                 <div key={h.coachId} className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs">
-                  <span className="text-slate-800"><span className="inline-block min-w-[1.5rem] font-semibold text-slate-500">{idx + 1}.</span> <strong>{h.coachName}</strong> <span className="text-slate-500">(head)</span> with {e.partners.map(p => p.name).join(" and ")} <span className="text-slate-500">(assistant{e.partners.length > 1 ? "s" : ""})</span></span>
+                  <span className="text-slate-800"><span className="inline-block min-w-[1.5rem] font-semibold text-slate-500">{idx + 1}.</span> <strong>{h.coachName}</strong> {e.role === "solo" ? <span className="text-slate-500">(on their own)</span> : <><span className="text-slate-500">(head)</span> with {e.partners.map(p => p.name).join(" and ")} <span className="text-slate-500">(assistant{e.partners.length > 1 ? "s" : ""})</span></>}</span>
                   <span className="flex gap-2 shrink-0">
                     {e.partners.length === 1 && <button type="button" disabled={busy || !canEdit} onClick={() => swapRoles(h)} className="font-semibold text-indigo-600 disabled:opacity-40">Swap roles</button>}
                     <button type="button" disabled={busy || !canEdit} onClick={() => clearPair(h)} className="text-slate-500 hover:text-red-600 disabled:opacity-40">Remove</button>
@@ -11352,7 +11404,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                                               <button type="button" onClick={() => setPairsPanelCourse(g.courseNumber)}
                                                 title="Open pairs for this course"
                                                 className={`mt-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border text-left max-w-full truncate ${pe ? "bg-indigo-50 text-indigo-700 border-indigo-200" : "bg-white text-slate-500 border-dashed border-slate-300 hover:text-indigo-700"}`}>
-                                                {pe ? `${label}${PAIR_ROLE_LABEL[pe.role]} · with ${(pe.partners || []).map(x => x.name).join(" and ")}` : `${label}Not paired · Pairs`}
+                                                {pe ? `${label}${PAIR_ROLE_LABEL[pe.role]}${(pe.partners || []).length ? ` · with ${(pe.partners || []).map(x => x.name).join(" and ")}` : ""}` : `${label}Not paired · Pairs`}
                                               </button>
                                             );
                                           })()}
@@ -13077,7 +13129,7 @@ function NewObservation({ coaches, courses, educators, saveCoaches, saveEducator
 
             {pairInfo && (
               <p className="text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2">
-                {PAIR_ROLE_LABEL[pairInfo.role]} for {pairBlockKey === "Course" ? "this course" : pairBlockKey}, paired with {(pairInfo.partners || []).map(p => p.name).join(" and ")}.
+                {(pairInfo.partners || []).length === 0 ? "Not paired" : PAIR_ROLE_LABEL[pairInfo.role]} for {pairBlockKey === "Course" ? "this course" : pairBlockKey}{(pairInfo.partners || []).length ? `, paired with ${(pairInfo.partners || []).map(p => p.name).join(" and ")}` : ""}.
               </p>
             )}
             <div>
