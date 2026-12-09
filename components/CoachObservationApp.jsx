@@ -7043,6 +7043,24 @@ function LibraryCard({ c, session, proposals, saveProposals }) {
   );
 }
 
+// A form section that starts collapsed under its heading; contents stay in the parent's form state.
+function FormSection({ title, subtitle, children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+      <button onClick={() => setOpen(v => !v)} type="button"
+        className="w-full flex items-center gap-2 text-left px-4 py-3 hover:bg-slate-50 transition-colors">
+        <ChevronRight className={`w-4 h-4 text-slate-500 transition-transform shrink-0 ${open ? "rotate-90" : ""}`} />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-slate-800">{title}</p>
+          {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
+        </div>
+      </button>
+      {open && <div className="p-4 space-y-3 border-t border-slate-100">{children}</div>}
+    </div>
+  );
+}
+
 function RiskLibraryTab({ catalogue, session, rapaProposals, saveRapaProposals }) {
   const [q, setQ] = useState("");
   const [ratingsOpen, setRatingsOpen] = useState(false);
@@ -8463,11 +8481,7 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-        <div>
-          <p className="text-sm font-semibold text-slate-800">GRIP — Coaching Conversation</p>
-          <p className="text-xs text-slate-500">Rate how effectively the CET used GRIP to structure feedback/coaching conversations with coaches.</p>
-        </div>
+      <FormSection title="GRIP — Coaching Conversation" subtitle="Rate how effectively the CET used GRIP to structure feedback/coaching conversations with coaches.">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {GRIP_ITEMS.map(item => (
             <img key={item.key} src={item.img} alt={item.label} className="w-full rounded-lg" />
@@ -8495,10 +8509,9 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
             </div>
           ))}
         </div>
-      </div>
+      </FormSection>
 
-      <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-        <p className="text-sm font-semibold text-slate-800">SO CHANGE IT</p>
+      <FormSection title="SO CHANGE IT">
         <div className="grid sm:grid-cols-5 gap-2">
           {CET_SOCHANGEIT_ITEMS.map(item => (
             <div key={item.letter} className="border border-slate-200 rounded-lg p-2">
@@ -8519,7 +8532,7 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
           <VoiceTextarea value={form.sochangeit.notes} onChange={e => setForm(prev => ({ ...prev, sochangeit: { ...prev.sochangeit, notes: e.target.value } }))} placeholder="Notes..." rows={3}
             className="w-full border border-slate-200 rounded-md px-2.5 py-1.5 text-xs" />
         </div>
-      </div>
+      </FormSection>
 
       {isDiplomaLevel ? (
         <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
@@ -8547,8 +8560,7 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
         </div>
       ) : null}
 
-      <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-        <p className="text-sm font-semibold text-slate-800">Feedback</p>
+      <FormSection title="Feedback">
         <div className="grid sm:grid-cols-2 gap-3">
           <div>
             <label className="text-xs font-medium text-slate-500 mb-1.5 block">WWW (What Went Well)</label>
@@ -8566,7 +8578,7 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
           <VoiceTextarea value={form.feedback.general} onChange={e => setForm(prev => ({ ...prev, feedback: { ...prev.feedback, general: e.target.value } }))}
             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" rows={2} />
         </div>
-      </div>
+      </FormSection>
 
       <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <p className="text-sm font-semibold text-slate-800">Overall Outcome</p>
