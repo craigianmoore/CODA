@@ -8721,8 +8721,16 @@ function pairEntriesFromGroups(groups) {
   return out;
 }
 
-function PairsPanel({ group, blockOptions, completedTasks, saveCompletedTasks, canEdit, onNeedAuth }) {
-  const [block, setBlock] = useState(blockOptions[0] || "Course");
+// The block a course is currently in: the first block not yet closed (last block once all are closed).
+function currentPairBlock(courseTitle, records, courseNumber, closedCourseBlocks) {
+  if (!(isBDiploma(courseTitle) || isADiploma(courseTitle))) return "Course";
+  const opts = diplomaBlocksFor(courseTitle, records);
+  const closed = (closedCourseBlocks || {})[courseNumber] || [];
+  return opts.find(b => !closed.includes(b)) || opts[opts.length - 1] || "Course";
+}
+
+function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCompletedTasks, canEdit, onNeedAuth }) {
+  const [block, setBlock] = useState(initialBlock && blockOptions.includes(initialBlock) ? initialBlock : (blockOptions[0] || "Course"));
   const [mode, setMode] = useState(null); // null | "plan"
   const [oddChoice, setOddChoice] = useState(null); // { shuffled } while the CET decides what to do with an odd candidate
   const [rows, setRows] = useState([{ head: "", a1: "", a2: "" }]);
@@ -11094,7 +11102,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                         const blockOpts = (isBDiploma(g.courseTitle) || isADiploma(g.courseTitle)) ? diplomaBlocksFor(g.courseTitle, g.records) : ["Course"];
                         const groupMf = dominantMfForGroup(g);
                         const canEditPairs = (session && session.kind === "cet") || (progressAuthed && adminHasCourseAccess(progressAuthMatch, g.courseNumber, groupMf));
-                        return <PairsPanel key={g.courseNumber} group={g} blockOptions={blockOpts} completedTasks={completedTasks} saveCompletedTasks={saveCompletedTasks} canEdit={!!canEditPairs} onNeedAuth={() => {}} />;
+                        return <PairsPanel key={g.courseNumber} group={g} blockOptions={blockOpts} initialBlock={currentPairBlock(g.courseTitle, g.records, g.courseNumber, closedCourseBlocks)} completedTasks={completedTasks} saveCompletedTasks={saveCompletedTasks} canEdit={!!canEditPairs} onNeedAuth={() => {}} />;
                       })()}
                       {columnsPanelCourse === (g.courseNumber || "none") && (() => {
                         const labels = [];
@@ -11236,6 +11244,18 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                                             </button>
                                           )}
                                           <p className="text-xs text-slate-500 truncate">{t.courseTitle}{t.courseNumber ? ` (#${t.courseNumber})` : ""}</p>
+                                          {g.courseNumber && g.records.length > 1 && (() => {
+                                            const pb = currentPairBlock(g.courseTitle, g.records, g.courseNumber, closedCourseBlocks);
+                                            const pe = (t.pairBlocks || {})[pb];
+                                            const label = pb === "Course" ? "" : `${pb}: `;
+                                            return (
+                                              <button type="button" onClick={() => setPairsPanelCourse(g.courseNumber)}
+                                                title="Open pairs for this course"
+                                                className={`mt-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border text-left max-w-full truncate ${pe ? "bg-indigo-50 text-indigo-700 border-indigo-200" : "bg-white text-slate-500 border-dashed border-slate-300 hover:text-indigo-700"}`}>
+                                                {pe ? `${label}${PAIR_ROLE_LABEL[pe.role]} · with ${(pe.partners || []).map(x => x.name).join(" and ")}` : `${label}Not paired · Pairs`}
+                                              </button>
+                                            );
+                                          })()}
                                         </div>
                                       </div>
                                       <div className="flex items-center gap-1.5 shrink-0">
