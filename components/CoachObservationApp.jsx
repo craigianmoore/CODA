@@ -11195,13 +11195,13 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                           </label>
                         </div>
                       </div>
-                      {pairsPanelCourse && pairsPanelCourse === g.courseNumber && (() => {
+                      {!isCollapsed && pairsPanelCourse && pairsPanelCourse === g.courseNumber && (() => {
                         const blockOpts = (isBDiploma(g.courseTitle) || isADiploma(g.courseTitle)) ? diplomaBlocksFor(g.courseTitle, g.records) : ["Course"];
                         const groupMf = dominantMfForGroup(g);
                         const canEditPairs = (session && session.kind === "cet") || (progressAuthed && adminHasCourseAccess(progressAuthMatch, g.courseNumber, groupMf));
                         return <PairsPanel key={g.courseNumber} group={g} blockOptions={blockOpts} initialBlock={currentPairBlock(g.courseTitle, g.records, g.courseNumber, closedCourseBlocks)} completedTasks={completedTasks} saveCompletedTasks={saveCompletedTasks} canEdit={!!canEditPairs} onNeedAuth={() => {}} />;
                       })()}
-                      {columnsPanelCourse === (g.courseNumber || "none") && (() => {
+                      {!isCollapsed && columnsPanelCourse === (g.courseNumber || "none") && (() => {
                         const labels = [];
                         g.records.forEach(t => { if (t.sheetDriven) (t.customItems || []).forEach(ci => { if (!labels.includes(ci.label)) labels.push(ci.label); }); });
                         return (
