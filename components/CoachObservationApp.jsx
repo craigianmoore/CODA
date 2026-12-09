@@ -8690,6 +8690,201 @@ function CetAssessmentTab({ educators, saveEducators, courses, cetAssessments, s
   );
 }
 
+// ---- Head coach / assistant pairs ------------------------------------------------
+// Stored on each candidate's Coaches Progress record:
+//   pairBlocks[block] = { role: "head" | "assistant", partners: [{ id, name }], groupId, at }
+// B and A Diploma pair per block (Block 1-3); C Diploma and other courses use one "Course" block.
+const PAIR_ROLE_LABEL = { head: "Head coach", assistant: "Assistant" };
+function pairBlockKeyFor(courseTitle, diplomaBlock) {
+  return (isBDiploma(courseTitle) || isADiploma(courseTitle)) ? (diplomaBlock || "") : "Course";
+}
+function pairShuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+// groups: [{ head: cand, assistants: [cand, ...] }] -> { [coachId]: pairBlocks entry }
+function pairEntriesFromGroups(groups) {
+  const out = {};
+  const at = new Date().toISOString();
+  groups.forEach((g, i) => {
+    const groupId = `${Date.now().toString(36)}-${i}`;
+    const members = [g.head, ...g.assistants];
+    members.forEach((m, idx) => {
+      out[m.coachId] = {
+        role: idx === 0 ? "head" : "assistant",
+        partners: members.filter(x => x.coachId !== m.coachId).map(x => ({ id: x.coachId, name: x.coachName })),
+        groupId, at,
+      };
+    });
+  });
+  return out;
+}
+
+function PairsPanel({ group, blockOptions, completedTasks, saveCompletedTasks, canEdit, onNeedAuth }) {
+  const [block, setBlock] = useState(blockOptions[0] || "Course");
+  const [mode, setMode] = useState(null); // null | "plan"
+  const [oddChoice, setOddChoice] = useState(null); // { shuffled } while the CET decides what to do with an odd candidate
+  const [rows, setRows] = useState([{ head: "", a1: "", a2: "" }]);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  // One candidate per coach (a coach could hold more than one record on the course).
+  const cands = [];
+  group.records.forEach(r => { if (r.coachId && !cands.some(c => c.coachId === r.coachId)) cands.push({ coachId: r.coachId, coachName: r.coachName || "Coach", rec: r }); });
+  cands.sort((a, b) => a.coachName.localeCompare(b.coachName));
+  const entryOf = (c) => ((c.rec.pairBlocks || {})[block]) || null;
+  const heads = cands.filter(c => entryOf(c) && entryOf(c).role === "head");
+  const unpaired = cands.filter(c => !entryOf(c));
+  const hasPairs = heads.length > 0;
+
+  async function apply(entries, clearIds) {
+    if (!canEdit) { onNeedAuth && onNeedAuth(); return; }
+    setBusy(true); setMsg("");
+    try {
+      const ids = new Set(group.records.map(r => r.id));
+      const next = completedTasks.map(t => {
+        if (!ids.has(t.id)) return t;
+        const pb = { ...(t.pairBlocks || {}) };
+        if (clearIds.has(t.coachId)) delete pb[block];
+        if (entries[t.coachId]) pb[block] = entries[t.coachId];
+        return { ...t, pairBlocks: pb, updatedAt: new Date().toISOString() };
+      });
+      await saveCompletedTasks(next, { changedOnly: true });
+      setMsg("Pairs saved.");
+    } catch (e) {
+      setMsg(`Could not save the pairs (${(e && e.message) || "unknown error"}). Try again.`);
+    }
+    setBusy(false);
+  }
+
+  function groupsFromShuffle(shuffled, oddMode) {
+    const list = [...shuffled];
+    let extra = null;
+    if (list.length % 2 === 1) extra = list.pop();
+    const groups = [];
+    for (let i = 0; i < list.length; i += 2) groups.push({ head: list[i], assistants: [list[i + 1]] });
+    if (extra && oddMode === "three" && groups.length) groups[groups.length - 1].assistants.push(extra);
+    return groups;
+  }
+
+  function startRandom() {
+    setMsg(""); setMode(null);
+    if (cands.length < 2) { setMsg("Need at least two candidates to pair."); return; }
+    if (hasPairs && !window.confirm(`Replace the existing pairs for ${block}?`)) return;
+    const shuffled = pairShuffle(cands);
+    if (shuffled.length % 2 === 1) { setOddChoice({ shuffled }); return; }
+    apply(pairEntriesFromGroups(groupsFromShuffle(shuffled, "")), new Set(cands.map(c => c.coachId)));
+  }
+  function finishOdd(oddMode) {
+    const g = groupsFromShuffle(oddChoice.shuffled, oddMode);
+    setOddChoice(null);
+    apply(pairEntriesFromGroups(g), new Set(cands.map(c => c.coachId)));
+  }
+
+  // Planned pairing: the CET picks head and assistant(s) from those not already used in the rows.
+  const used = new Set(rows.flatMap(r => [r.head, r.a1, r.a2]).filter(Boolean));
+  const optionsFor = (cur) => cands.filter(c => !used.has(c.coachId) || c.coachId === cur);
+  function savePlan() {
+    const good = rows.filter(r => r.head && r.a1);
+    if (good.length === 0) { setMsg("Pick a head coach and an assistant for at least one pair."); return; }
+    if (hasPairs && !window.confirm(`Replace the existing pairs for ${block}?`)) return;
+    const byId = Object.fromEntries(cands.map(c => [c.coachId, c]));
+    const groups = good.map(r => ({ head: byId[r.head], assistants: [byId[r.a1], r.a2 ? byId[r.a2] : null].filter(Boolean) }));
+    apply(pairEntriesFromGroups(groups), new Set(cands.map(c => c.coachId))).then(() => { setMode(null); setRows([{ head: "", a1: "", a2: "" }]); });
+  }
+
+  function swapRoles(headCand) {
+    const e = entryOf(headCand);
+    if (!e || e.partners.length !== 1) return; // swapping only makes sense for a pair
+    const other = cands.find(c => c.coachId === e.partners[0].id);
+    if (!other) return;
+    apply(pairEntriesFromGroups([{ head: other, assistants: [headCand] }]), new Set([headCand.coachId, other.coachId]));
+  }
+  function clearPair(headCand) {
+    const e = entryOf(headCand);
+    apply({}, new Set([headCand.coachId, ...e.partners.map(p => p.id)]));
+  }
+  function clearAll() {
+    if (!window.confirm(`Clear all pairs for ${block}?`)) return;
+    apply({}, new Set(cands.map(c => c.coachId)));
+  }
+
+  return (
+    <div className="px-4 pb-3">
+      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <p className="text-xs font-semibold text-slate-700">Head coach / assistant pairs</p>
+          {blockOptions.length > 1 && (
+            <div className="flex gap-1">
+              {blockOptions.map(b => (
+                <button key={b} type="button" onClick={() => { setBlock(b); setMsg(""); setMode(null); setOddChoice(null); }}
+                  className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${block === b ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-600 border-slate-300"}`}>{b}</button>
+              ))}
+            </div>
+          )}
+        </div>
+        {!canEdit && <p className="text-[11px] text-amber-700">Pairs can be set by the CET on this course or an admin with access to it. Unlock Progress Tracking with your admin PIN to edit.</p>}
+        <div className="flex gap-2 flex-wrap">
+          <button type="button" disabled={busy || !canEdit} onClick={startRandom} className="text-xs font-semibold bg-indigo-600 text-white px-3 py-1.5 rounded-lg disabled:opacity-40">Random pairing</button>
+          <button type="button" disabled={busy || !canEdit} onClick={() => { setMode(mode === "plan" ? null : "plan"); setOddChoice(null); setMsg(""); }} className="text-xs font-semibold border border-indigo-300 text-indigo-700 px-3 py-1.5 rounded-lg disabled:opacity-40">Plan pairs</button>
+          {hasPairs && <button type="button" disabled={busy || !canEdit} onClick={clearAll} className="text-xs font-semibold text-red-600 px-2 py-1.5 disabled:opacity-40">Clear {block}</button>}
+        </div>
+        {oddChoice && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 space-y-2" role="alert">
+            <p className="text-xs text-amber-900 font-medium">There are {cands.length} candidates, so one is left over. What would you like to do?</p>
+            <div className="flex gap-2 flex-wrap">
+              <button type="button" onClick={() => finishOdd("three")} className="text-xs font-semibold bg-amber-600 text-white px-3 py-1.5 rounded-lg">Make one group of three (two assistants)</button>
+              <button type="button" onClick={() => finishOdd("leave")} className="text-xs font-semibold border border-amber-400 text-amber-800 px-3 py-1.5 rounded-lg">Leave one unpaired</button>
+              <button type="button" onClick={() => setOddChoice(null)} className="text-xs text-slate-500 px-2">Cancel</button>
+            </div>
+          </div>
+        )}
+        {mode === "plan" && (
+          <div className="space-y-2">
+            <p className="text-[11px] text-slate-500">Choose a head coach and an assistant for each pair. Add a second assistant only if you want a group of three.</p>
+            {rows.map((r, i) => (
+              <div key={i} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {[["head", "Head coach"], ["a1", "Assistant"], ["a2", "Second assistant (optional)"]].map(([k, label]) => (
+                  <select key={k} value={r[k]} aria-label={label} onChange={e => setRows(rows.map((x, j) => j === i ? { ...x, [k]: e.target.value } : x))}
+                    className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white">
+                    <option value="">{label}…</option>
+                    {optionsFor(r[k]).map(c => <option key={c.coachId} value={c.coachId}>{c.coachName}</option>)}
+                  </select>
+                ))}
+              </div>
+            ))}
+            <div className="flex gap-2 flex-wrap">
+              <button type="button" onClick={() => setRows([...rows, { head: "", a1: "", a2: "" }])} className="text-xs font-semibold text-slate-600 border border-slate-300 px-2.5 py-1 rounded-lg">+ Add pair</button>
+              <button type="button" disabled={busy} onClick={savePlan} className="text-xs font-semibold bg-slate-900 text-white px-3 py-1 rounded-lg disabled:opacity-40">Save pairs</button>
+              <button type="button" onClick={() => setMode(null)} className="text-xs text-slate-500 px-2">Cancel</button>
+            </div>
+          </div>
+        )}
+        {msg && <p className={`text-xs ${msg.startsWith("Could not") || msg.startsWith("Need") || msg.startsWith("Pick") ? "text-red-600" : "text-emerald-700"}`} role="status">{msg}</p>}
+        <div>
+          <p className="text-[11px] font-semibold text-slate-600 mb-1">{block}: {heads.length === 0 ? "no pairs set yet" : `${heads.length} pair${heads.length === 1 ? "" : "s"}`}</p>
+          <div className="space-y-1">
+            {heads.map(h => {
+              const e = entryOf(h);
+              return (
+                <div key={h.coachId} className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs">
+                  <span className="text-slate-800"><strong>{h.coachName}</strong> <span className="text-slate-500">(head)</span> with {e.partners.map(p => p.name).join(" and ")} <span className="text-slate-500">(assistant{e.partners.length > 1 ? "s" : ""})</span></span>
+                  <span className="flex gap-2 shrink-0">
+                    {e.partners.length === 1 && <button type="button" disabled={busy || !canEdit} onClick={() => swapRoles(h)} className="font-semibold text-indigo-600 disabled:opacity-40">Swap roles</button>}
+                    <button type="button" disabled={busy || !canEdit} onClick={() => clearPair(h)} className="text-slate-500 hover:text-red-600 disabled:opacity-40">Remove</button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          {unpaired.length > 0 && heads.length > 0 && <p className="text-[11px] text-amber-700 mt-1.5">Unpaired: {unpaired.map(c => c.coachName).join(", ")}</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, saveCompletedTasks, onBulkDelete, observations, onViewReport, onEditDraft, closedCourseNumbers, saveClosedCourseNumbers, closedCourseBlocks, saveClosedCourseBlocks, newLabelCourses, saveNewLabelCourses, adminSettings, adminLockouts, recordAdminAttempt, jumpTaskRef, onJumpHandledCb, session }) {
   // Duplicate detection & merge for Completed Tasks — a different problem
   // from duplicate coach/CET profiles: this catches the same person, same
@@ -8824,6 +9019,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [expandedCourses, setExpandedCourses] = useState(() => new Set());
   const [columnsPanelCourse, setColumnsPanelCourse] = useState(null);
+  const [pairsPanelCourse, setPairsPanelCourse] = useState(null);
   const [columnToRemove, setColumnToRemove] = useState(null);
   async function removeCourseColumn(records, label) {
     const ids = new Set(records.map(r => r.id));
@@ -10876,6 +11072,12 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                               </button>
                             );
                           })()}
+                          {g.courseNumber && g.records.length > 1 && (
+                            <button type="button" onClick={e => { e.stopPropagation(); setPairsPanelCourse(pairsPanelCourse === g.courseNumber ? null : g.courseNumber); }}
+                              className="text-xs font-semibold text-indigo-700 border border-indigo-200 px-2.5 py-1.5 rounded-lg hover:bg-indigo-50 whitespace-nowrap">
+                              Pairs
+                            </button>
+                          )}
                           {g.records.some(t => t.sheetDriven && (t.customItems || []).length > 0) && (
                             <button type="button" onClick={e => { e.stopPropagation(); setColumnToRemove(null); setColumnsPanelCourse(columnsPanelCourse === (g.courseNumber || "none") ? null : (g.courseNumber || "none")); }}
                               className="text-xs font-semibold text-slate-600 border border-slate-200 px-2.5 py-1.5 rounded-lg hover:bg-slate-50 whitespace-nowrap">
@@ -10888,6 +11090,12 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                           </label>
                         </div>
                       </div>
+                      {pairsPanelCourse && pairsPanelCourse === g.courseNumber && (() => {
+                        const blockOpts = (isBDiploma(g.courseTitle) || isADiploma(g.courseTitle)) ? diplomaBlocksFor(g.courseTitle, g.records) : ["Course"];
+                        const groupMf = dominantMfForGroup(g);
+                        const canEditPairs = (session && session.kind === "cet") || (progressAuthed && adminHasCourseAccess(progressAuthMatch, g.courseNumber, groupMf));
+                        return <PairsPanel key={g.courseNumber} group={g} blockOptions={blockOpts} completedTasks={completedTasks} saveCompletedTasks={saveCompletedTasks} canEdit={!!canEditPairs} onNeedAuth={() => {}} />;
+                      })()}
                       {columnsPanelCourse === (g.courseNumber || "none") && (() => {
                         const labels = [];
                         g.records.forEach(t => { if (t.sheetDriven) (t.customItems || []).forEach(ci => { if (!labels.includes(ci.label)) labels.push(ci.label); }); });
@@ -11835,6 +12043,11 @@ function NewObservation({ coaches, courses, educators, saveCoaches, saveEducator
     ((courseNumber && cnEq(t.courseNumber, courseNumber)) ||
      (!courseNumber && t.courseTitle === formalCourseName))
   );
+  const pairBlockKey = sessionType === "formal" ? pairBlockKeyFor(formalCourseName, diplomaBlock) : "";
+  const pairInfo = (matchedCompletedTask && pairBlockKey) ? ((matchedCompletedTask.pairBlocks || {})[pairBlockKey] || null) : null;
+  const pairFields = pairInfo
+    ? { pairRole: pairInfo.role, pairWith: (pairInfo.partners || []).map(p => p.name) }
+    : { pairRole: existingObservation?.pairRole || "", pairWith: existingObservation?.pairWith || [] };
   const proposedCetName = (matchedCompletedTask?.cet || "").trim();
   const selectedEducator = educators.find(e => e.id === educatorId);
   const usingNewEducator = educatorId === "__new__";
@@ -12428,6 +12641,7 @@ function NewObservation({ coaches, courses, educators, saveCoaches, saveEducator
       sessionType,
       formalCourseName: sessionType === "formal" ? formalCourseName.trim() : "",
       diplomaBlock: sessionType === "formal" && (isBDiploma(formalCourseName) || isADiploma(formalCourseName)) ? diplomaBlock : "",
+      ...pairFields,
       courseNumber: sessionType === "formal" && (isCDiploma(formalCourseName) || isBDiploma(formalCourseName) || isADiploma(formalCourseName)) ? courseNumber.trim() : "",
       ageGroup: ageGroup.trim(),
       keyOutcomesFocus: keyOutcomesFocus.trim(),
@@ -12497,6 +12711,7 @@ function NewObservation({ coaches, courses, educators, saveCoaches, saveEducator
       sessionType,
       formalCourseName: sessionType === "formal" ? formalCourseName.trim() : "",
       diplomaBlock: sessionType === "formal" && (isBDiploma(formalCourseName) || isADiploma(formalCourseName)) ? diplomaBlock : "",
+      ...pairFields,
       courseNumber: sessionType === "formal" && (isCDiploma(formalCourseName) || isBDiploma(formalCourseName) || isADiploma(formalCourseName)) ? courseNumber.trim() : "",
       ageGroup: ageGroup.trim(),
       keyOutcomesFocus: keyOutcomesFocus.trim(),
@@ -12564,6 +12779,7 @@ function NewObservation({ coaches, courses, educators, saveCoaches, saveEducator
       sessionType,
       formalCourseName: sessionType === "formal" ? formalCourseName.trim() : "",
       diplomaBlock: sessionType === "formal" && (isBDiploma(formalCourseName) || isADiploma(formalCourseName)) ? diplomaBlock : "",
+      ...pairFields,
       courseNumber: sessionType === "formal" && (isCDiploma(formalCourseName) || isBDiploma(formalCourseName) || isADiploma(formalCourseName)) ? courseNumber.trim() : "",
       ageGroup: ageGroup.trim(),
       keyOutcomesFocus: keyOutcomesFocus.trim(),
@@ -12739,6 +12955,11 @@ function NewObservation({ coaches, courses, educators, saveCoaches, saveEducator
               </div>
             )}
 
+            {pairInfo && (
+              <p className="text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2">
+                {PAIR_ROLE_LABEL[pairInfo.role]} for {pairBlockKey === "Course" ? "this course" : pairBlockKey}, paired with {(pairInfo.partners || []).map(p => p.name).join(" and ")}.
+              </p>
+            )}
             <div>
               <label className="text-[10px] font-bold uppercase tracking-wide text-indigo-600 mb-1.5 block">Coach being observed</label>
               {selectedCoach ? (
@@ -13825,7 +14046,7 @@ function buildSingleObservationHtml(obs) {
           <div class="header-icon"><img src="${logoUrl}" alt="${esc((MEMBER_FEDERATIONS.find(m => m.key === obs.memberFederation) || {}).label || "Football Victoria")} logo" /></div>
           <div>
             <h1>Coaching Observation Report</h1>
-            <p class="subtitle">${esc(obs.coachName) || "—"}</p>
+            <p class="subtitle">${esc(obs.coachName) || "—"}${obs.pairRole ? ` · ${esc(PAIR_ROLE_LABEL[obs.pairRole] || obs.pairRole)}${(obs.pairWith || []).length ? " with " + esc((obs.pairWith || []).join(" and ")) : ""}` : ""}</p>
           </div>
           <span class="type-badge">${obs.sessionType === "formal" ? `Formal · ${esc(obs.formalCourseName)}${obs.courseNumber ? ` (#${esc(obs.courseNumber)})` : ""}${obs.diplomaBlock ? " · " + esc(obs.diplomaBlock) : ""}` : "Informal Club Session"}</span>
           ${obs.memberFederation !== "FA" ? `<div class="header-icon"><img src="${(MEMBER_FEDERATIONS.find(m => m.key === "FA") || {}).logoUrl || ""}" alt="Football Australia logo" /></div>` : ""}
@@ -13992,6 +14213,11 @@ function ReportView({ observations, reportId, coaches, onBack, onEditDraft, onSu
           <span className={`text-xs font-semibold px-3 py-1.5 rounded-full ${obs.sessionType === "formal" ? "bg-indigo-100 text-indigo-700" : "bg-slate-100 text-slate-600"}`}>
             {obs.sessionType === "formal" ? `Formal · ${obs.formalCourseName}${obs.courseNumber ? ` (#${obs.courseNumber})` : ""}${obs.diplomaBlock ? ` · ${obs.diplomaBlock}` : ""}` : "Informal Club Session"}
           </span>
+          {obs.pairRole && (
+            <span className="text-xs font-semibold px-3 py-1.5 rounded-full bg-slate-100 text-slate-700">
+              {PAIR_ROLE_LABEL[obs.pairRole] || obs.pairRole}{(obs.pairWith || []).length ? ` · with ${(obs.pairWith || []).join(" and ")}` : ""}
+            </span>
+          )}
         </div>
 
         {obsSessionNumber && (
