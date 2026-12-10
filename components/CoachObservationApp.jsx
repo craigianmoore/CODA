@@ -8807,6 +8807,7 @@ function currentPairBlock(courseTitle, records, courseNumber, closedCourseBlocks
 function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCompletedTasks, canEdit, onNeedAuth }) {
   const [block, setBlock] = useState(initialBlock && blockOptions.includes(initialBlock) ? initialBlock : (blockOptions[0] || "Course"));
   const [mode, setMode] = useState(null); // null | "plan" (replace all) | "add" (add to the existing pairs)
+  const [orderRows, setOrderRows] = useState([""]);
   const [soloPick, setSoloPick] = useState("");
   const [joinPick, setJoinPick] = useState("");
   const [joinTarget, setJoinTarget] = useState("");
@@ -8822,9 +8823,10 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
   cands.sort((a, b) => a.coachName.localeCompare(b.coachName));
   const entryOf = (c) => ((c.rec.pairBlocks || {})[block]) || null;
   // Numbered in the order the pairs were made, so adding a pair puts it at the end instead of renumbering the rest.
+  const orderOf = (c) => { const o = (entryOf(c) || {}).order; return typeof o === "number" ? o : 1e9; }; // a coaching order set by the CET comes first
   const pairSeq = (c) => { const e = entryOf(c); const m = /-(\d+)$/.exec((e && e.groupId) || ""); return m ? Number(m[1]) : 0; };
   const heads = cands.filter(c => entryOf(c) && (entryOf(c).role === "head" || entryOf(c).role === "solo"))
-    .sort((a, b) => String(entryOf(a).at || "").localeCompare(String(entryOf(b).at || "")) || pairSeq(a) - pairSeq(b) || a.coachName.localeCompare(b.coachName));
+    .sort((a, b) => orderOf(a) - orderOf(b) || String(entryOf(a).at || "").localeCompare(String(entryOf(b).at || "")) || pairSeq(a) - pairSeq(b) || a.coachName.localeCompare(b.coachName));
   const unpaired = cands.filter(c => !entryOf(c));
   const hasPairs = heads.length > 0;
 
@@ -8915,10 +8917,26 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
       out[m.coachId] = {
         role: i === 0 ? "head" : "assistant",
         partners: members.filter(x => x.coachId !== m.coachId).map(x => ({ id: x.coachId, name: x.coachName })),
-        groupId: he.groupId, at: he.at,
+        groupId: he.groupId, at: he.at, order: he.order,
       };
     });
     apply(out, new Set()).then(() => { setJoinPick(""); setJoinTarget(""); });
+  }
+  // Coaching order: the CET plans the first few pairs, the rest keep their order or are shuffled behind them.
+  function applyOrder(first, shuffleRest) {
+    if (!canEdit) { onNeedAuth && onNeedAuth(); return; }
+    const firstSet = new Set(first);
+    let rest = heads.filter(h => !firstSet.has(h.coachId));
+    if (shuffleRest) rest = pairShuffle(rest);
+    const ordered = [...first.map(id => heads.find(h => h.coachId === id)).filter(Boolean), ...rest];
+    const out = {};
+    ordered.forEach((h, i) => {
+      [h.coachId, ...entryOf(h).partners.map(p => p.id)].forEach(id => {
+        const m = cands.find(c => c.coachId === id);
+        if (m && entryOf(m)) out[id] = { ...entryOf(m), order: i + 1 };
+      });
+    });
+    apply(out, new Set()).then(() => { setMode(null); setOrderRows([""]); });
   }
   function undoLast() {
     const snap = history[history.length - 1];
@@ -8932,7 +8950,9 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
     if (!e || e.partners.length !== 1) return; // swapping only makes sense for a pair
     const other = cands.find(c => c.coachId === e.partners[0].id);
     if (!other) return;
-    apply(pairEntriesFromGroups([{ head: other, assistants: [headCand] }]), new Set([headCand.coachId, other.coachId]));
+    const swapped = pairEntriesFromGroups([{ head: other, assistants: [headCand] }]);
+    Object.keys(swapped).forEach(k => { swapped[k] = { ...swapped[k], groupId: e.groupId, at: e.at, order: e.order }; }); // keep its place in the list
+    apply(swapped, new Set([headCand.coachId, other.coachId]));
   }
   function clearPair(headCand) {
     const e = entryOf(headCand);
@@ -8962,6 +8982,7 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
           <button type="button" disabled={busy || !canEdit} onClick={startRandom} className="text-xs font-semibold bg-indigo-600 text-white px-3 py-1.5 rounded-lg disabled:opacity-40">Random pairing</button>
           <button type="button" disabled={busy || !canEdit} onClick={() => { setMode(mode === "plan" ? null : "plan"); setRows([{ head: "", a1: "", a2: "" }]); setOddChoice(null); setMsg(""); }} className="text-xs font-semibold border border-indigo-300 text-indigo-700 px-3 py-1.5 rounded-lg disabled:opacity-40">Plan pairs</button>
           {hasPairs && unpaired.length >= 1 && <button type="button" disabled={busy || !canEdit} onClick={() => { setMode(mode === "add" ? null : "add"); setRows([{ head: "", a1: "", a2: "" }]); setOddChoice(null); setMsg(""); }} className="text-xs font-semibold border border-emerald-300 text-emerald-700 px-3 py-1.5 rounded-lg disabled:opacity-40">Add a pair or individual</button>}
+          {heads.length >= 2 && <button type="button" disabled={busy || !canEdit} onClick={() => { setMode(mode === "order" ? null : "order"); setOrderRows([""]); setOddChoice(null); setMsg(""); }} className="text-xs font-semibold border border-sky-300 text-sky-700 px-3 py-1.5 rounded-lg disabled:opacity-40">Coaching order</button>}
           {history.length > 0 && <button type="button" disabled={busy || !canEdit} onClick={undoLast} className="text-xs font-semibold border border-slate-300 text-slate-700 px-3 py-1.5 rounded-lg disabled:opacity-40">Undo last change</button>}
           {hasPairs && <button type="button" disabled={busy || !canEdit} onClick={clearAll} className="text-xs font-semibold text-red-600 px-2 py-1.5 disabled:opacity-40">Clear {block}</button>}
         </div>
@@ -8972,6 +8993,30 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
               <button type="button" onClick={() => finishOdd("three")} className="text-xs font-semibold bg-amber-600 text-white px-3 py-1.5 rounded-lg">Make one group of three (two assistants)</button>
               <button type="button" onClick={() => finishOdd("leave")} className="text-xs font-semibold border border-amber-400 text-amber-800 px-3 py-1.5 rounded-lg">Leave one unpaired</button>
               <button type="button" onClick={() => setOddChoice(null)} className="text-xs text-slate-500 px-2">Cancel</button>
+            </div>
+          </div>
+        )}
+        {mode === "order" && (
+          <div className="space-y-2">
+            <p className="text-[11px] text-slate-500">Plan the order for as many pairs as you like, then save it as is, or randomise the pairs you haven't placed. Or shuffle the whole list at once.</p>
+            {orderRows.map((v, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <span className="w-6 text-xs font-semibold text-slate-500">{i + 1}.</span>
+                <select value={v} aria-label={`Pair for position ${i + 1}`} onChange={e => setOrderRows(orderRows.map((x, j) => j === i ? e.target.value : x))}
+                  className="flex-1 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white">
+                  <option value="">Choose a pair…</option>
+                  {heads.filter(h => !orderRows.includes(h.coachId) || h.coachId === v).map(h => (
+                    <option key={h.coachId} value={h.coachId}>{[h.coachName, ...entryOf(h).partners.map(p => p.name)].join(" & ")}</option>
+                  ))}
+                </select>
+              </div>
+            ))}
+            <div className="flex gap-2 flex-wrap">
+              {orderRows.length < heads.length && <button type="button" onClick={() => setOrderRows([...orderRows, ""])} className="text-xs font-semibold text-slate-600 border border-slate-300 px-2.5 py-1 rounded-lg">+ Add position</button>}
+              <button type="button" disabled={busy || !orderRows.some(Boolean)} onClick={() => applyOrder(orderRows.filter(Boolean), false)} className="text-xs font-semibold bg-slate-900 text-white px-3 py-1 rounded-lg disabled:opacity-40">Save planned order</button>
+              <button type="button" disabled={busy || !orderRows.some(Boolean)} onClick={() => applyOrder(orderRows.filter(Boolean), true)} className="text-xs font-semibold bg-sky-600 text-white px-3 py-1 rounded-lg disabled:opacity-40">Randomise the rest</button>
+              <button type="button" disabled={busy} onClick={() => applyOrder([], true)} className="text-xs font-semibold border border-sky-300 text-sky-700 px-3 py-1 rounded-lg disabled:opacity-40">Randomise all</button>
+              <button type="button" onClick={() => setMode(null)} className="text-xs text-slate-500 px-2">Cancel</button>
             </div>
           </div>
         )}
