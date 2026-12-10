@@ -1366,6 +1366,10 @@ function migrateAdminSettings(raw) {
     if (role === "coordinator") return { name: a.name || "", pin: a.pin || "", role, memberFederations: a.memberFederations || [], ...fifaFlag };
     if (role === "course") return { name: a.name || "", pin: a.pin || "", role, memberFederations: a.memberFederations || (a.memberFederation ? [a.memberFederation] : []), assignedCourseNumbers: a.assignedCourseNumbers || [], coordinatorMfs: Array.isArray(a.coordinatorMfs) ? a.coordinatorMfs : [], ...fifaFlag };
     return { name: a.name || "", pin: a.pin || "", role: "master" };
+  }).map((m, i) => {
+    // Keep the alert email (the lockout-warning address) - it was being dropped here, so a saved address showed "not set".
+    const e = admins[i] && typeof admins[i] === "object" && typeof admins[i].email === "string" ? admins[i].email.trim() : "";
+    return e ? { ...m, email: e } : m;
   }).filter(a => a.name);
   return {
     admins: migratedAdmins,
