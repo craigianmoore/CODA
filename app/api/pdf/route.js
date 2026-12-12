@@ -13,6 +13,8 @@
 // this app's own origin (logos arrive via /api/logo-proxy, which has its own
 // host allow-list), so the HTML can't be used to reach other sites or
 // internal networks. Requests must come from this app's own origin.
+import { getSession } from "../../../lib/auth/session";
+
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
@@ -22,9 +24,11 @@ export async function POST(request) {
   const url = new URL(request.url);
   const origin = url.origin;
   const callerOrigin = request.headers.get("origin");
-  if (callerOrigin && callerOrigin !== origin) {
+  if (!callerOrigin || callerOrigin !== origin) {
     return new Response("Forbidden", { status: 403 });
   }
+  // Launching Chromium is expensive: only signed-in people may do it.
+  if (!(await getSession(request))) return new Response("Sign in to continue.", { status: 401 });
 
   let html;
   try {
