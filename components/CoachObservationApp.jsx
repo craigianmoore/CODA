@@ -1139,22 +1139,24 @@ function computeSessionNumber(observations, coachId, courseNumber, currentId, cu
 // variant dark enough for on-white text where `color` itself (e.g. FWest's
 // gold, FNSW's sky blue) wouldn't have enough contrast.
 const MEMBER_FEDERATIONS = [
-  { key: "Capital", label: "Capital Football", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2020-03/caplognpl.png?itok=72Yn6G9K", color: "#0039a6", textColor: "#0039a6" },
-  { key: "FA", label: "Football Australia", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_300x/public/2020-12/18128_FA_Website-Header-Logo_FA.png?itok=18GbS1cR", color: "#10523c", textColor: "#10523c" },
-  { key: "FNSW", label: "Football NSW", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2019-07/FNSW%20-%20500x500_0.png?itok=gZT5_9tI", color: "#6ab3e8", textColor: "#1c6fa8" },
-  { key: "FNT", label: "Football Northern Territory", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2019-06/FFNT-500x500.png?itok=4jv-0bEU", color: "#dc4405", textColor: "#dc4405" },
-  { key: "FQ", label: "Football Queensland", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2019-06/FQ-500x500.png?itok=1tFQhETo", color: "#88133d", textColor: "#88133d" },
-  { key: "FSA", label: "Football South Australia", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2019-11/FootballSA-520x520.png?itok=7701s1eg", color: "#ce192f", textColor: "#ce192f" },
-  { key: "FTas", label: "Football Tasmania", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2019-06/FT-500x500.png?itok=ApnEG5Y_", color: "#009a44", textColor: "#009a44" },
-  { key: "FV", label: "Football Victoria", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2022-05/FFV-Memfed-BrandedCard.png?itok=XO8-QVPx", color: "#004890", textColor: "#004890" },
-  { key: "FWest", label: "Football West", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2019-06/FW-500x500.png?itok=u-RYKimY", color: "#f8b800", textColor: "#8a6d00" },
-  { key: "NNSWF", label: "Northern NSW Football", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2020-06/Untitled-14.jpg?itok=Df5mdHPr", color: "#e81820", textColor: "#e81820" },
+  { key: "Capital", label: "Capital Football", logoUrl: "/logos/Capital.png", color: "#0039a6", textColor: "#0039a6" },
+  { key: "FA", label: "Football Australia", logoUrl: "/logos/FA.png", color: "#10523c", textColor: "#10523c" },
+  { key: "FNSW", label: "Football NSW", logoUrl: "/logos/FNSW.png", color: "#6ab3e8", textColor: "#1c6fa8" },
+  { key: "FNT", label: "Football Northern Territory", logoUrl: "/logos/FNT.png", color: "#dc4405", textColor: "#dc4405" },
+  { key: "FQ", label: "Football Queensland", logoUrl: "/logos/FQ.png", color: "#88133d", textColor: "#88133d" },
+  { key: "FSA", label: "Football South Australia", logoUrl: "/logos/FSA.png", color: "#ce192f", textColor: "#ce192f" },
+  { key: "FTas", label: "Football Tasmania", logoUrl: "/logos/FTas.png", color: "#009a44", textColor: "#009a44" },
+  { key: "FV", label: "Football Victoria", logoUrl: "/logos/FV.png", color: "#004890", textColor: "#004890" },
+  { key: "FWest", label: "Football West", logoUrl: "/logos/FWest.png", color: "#f8b800", textColor: "#8a6d00" },
+  { key: "NNSWF", label: "Northern NSW Football", logoUrl: "/logos/NNSWF.jpg", color: "#e81820", textColor: "#e81820" },
 ];
 const DEFAULT_MEMBER_FEDERATION = "FV";
 const NEUTRAL_MF_COLOR = "#94a3b8";
 const NEUTRAL_MF_TEXT_COLOR = "#64748b";
+// Logos are bundled with the app (public/logos), so they never depend on another website.
+const absLogo = (u) => (u && u.startsWith("/") && typeof window !== "undefined" ? window.location.origin + u : (u || ""));
 function memberFederationLogo(key) {
-  return (MEMBER_FEDERATIONS.find(m => m.key === key) || MEMBER_FEDERATIONS.find(m => m.key === DEFAULT_MEMBER_FEDERATION)).logoUrl;
+  return absLogo((MEMBER_FEDERATIONS.find(m => m.key === key) || MEMBER_FEDERATIONS.find(m => m.key === DEFAULT_MEMBER_FEDERATION)).logoUrl);
 }
 // Used to colour course/record views by whichever federation is running that
 // course — never for CET Observation or RAPA, which stay neutral regardless
@@ -4007,6 +4009,24 @@ function ActivityLogSection({ creds }) {
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(100);
   const [presence, setPresence] = useState(null);
+  const [locked, setLocked] = useState(null);
+  const [lockMsg, setLockMsg] = useState("");
+  async function loadLocked() {
+    try {
+      const res = await fetch("/api/admin/lockouts", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: creds.name, pin: creds.pin, action: "list" }) });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) setLocked(j.locked || []);
+    } catch (e) { /* keep the last list */ }
+  }
+  async function unlockAccount(target, label) {
+    setLockMsg("");
+    try {
+      const res = await fetch("/api/admin/lockouts", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: creds.name, pin: creds.pin, action: "unlock", target }) });
+      const j = await res.json().catch(() => ({}));
+      setLockMsg(res.ok ? label + " is unlocked and can sign in now." : (j.error || "Could not unlock."));
+    } catch (e) { setLockMsg("Could not reach the server."); }
+    loadLocked();
+  }
   async function loadPresence() {
     try {
       const res = await fetch("/api/admin/presence", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: creds.name, pin: creds.pin }) });
@@ -4022,6 +4042,7 @@ function ActivityLogSection({ creds }) {
   }, [open]);
   async function load() {
     loadPresence();
+    loadLocked();
     setBusy(true); setError("");
     try {
       const res = await fetch("/api/admin/activity", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: creds.name, pin: creds.pin }) });
@@ -4068,6 +4089,20 @@ function ActivityLogSection({ creds }) {
               <p className="text-[11px] text-slate-500 mt-1.5">Seen in the last 24 hours: {presence.recent.slice(0, 12).map(p => p.who + " (" + new Date(p.lastSeen).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" }) + ")").join(", ")}{presence.recent.length > 12 ? "…" : ""}</p>
             )}
             <p className="text-[11px] text-slate-400 mt-1">Based on each signed-in tab checking in about once a minute, so it can lag by a few minutes. Updates every 30 seconds while this is open.</p>
+          </div>
+          <div className={"rounded-lg border p-2.5 mb-3 " + (locked && locked.length ? "border-red-200 bg-red-50/50" : "border-slate-200 bg-slate-50/50")}>
+            <p className={"text-xs font-semibold mb-1 " + (locked && locked.length ? "text-red-800" : "text-slate-700")}>Locked accounts{locked ? " (" + locked.length + ")" : ""}</p>
+            {!locked && <p className="text-xs text-slate-500">Loading…</p>}
+            {locked && !locked.length && <p className="text-xs text-slate-500">No one is locked out right now.</p>}
+            {locked && locked.map(l => (
+              <div key={l.target} className="flex items-center gap-2 text-xs py-0.5">
+                <span className="font-semibold text-slate-800">{l.label}</span>
+                <span className="text-slate-500">{l.kind} · {l.everyone ? "locked for everyone" : "locked from " + l.addresses + " address" + (l.addresses === 1 ? "" : "es")} · until {new Date(l.until).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}</span>
+                <button onClick={() => unlockAccount(l.target, l.label)} className="ml-auto text-xs font-semibold text-indigo-600 hover:text-indigo-700">Unlock</button>
+              </div>
+            ))}
+            {lockMsg && <p className="text-xs text-emerald-700 mt-1">{lockMsg}</p>}
+            <p className="text-[11px] text-slate-400 mt-1">A lock only blocks the address that kept guessing (5 wrong PINs), so a stranger can't lock a real person out. Wrong PINs 3 and 4 just add a short wait.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 mb-2">
             <select value={who} onChange={e => { setWho(e.target.value); setShown(100); }} className="border border-slate-300 rounded-lg px-2 py-1.5 text-xs">
@@ -6894,12 +6929,12 @@ function buildOutstandingCandidateHtml(task, coach) {
   }).join("");
   return `<html><head><title>${esc(task.coachName)} - Items Outstanding</title></head><body style="margin:0;font-family:-apple-system,Helvetica,Arial,sans-serif;color:#1e293b;padding:28px;">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:2px solid #0f172a;padding-bottom:16px;margin-bottom:20px;">
-      <div style="width:44px;height:44px;border-radius:9px;background:#fff;border:1px solid #e2e8f0;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden;"><img src="/api/logo-proxy?url=${encodeURIComponent(memberFederationLogo(task.memberFederation))}" alt="${esc((MEMBER_FEDERATIONS.find(m => m.key === task.memberFederation) || {}).label || "Football Victoria")} logo" style="max-width:100%;max-height:100%;object-fit:contain;" /></div>
+      <div style="width:44px;height:44px;border-radius:9px;background:#fff;border:1px solid #e2e8f0;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden;"><img src="${memberFederationLogo(task.memberFederation)}" alt="${esc((MEMBER_FEDERATIONS.find(m => m.key === task.memberFederation) || {}).label || "Football Victoria")} logo" style="max-width:100%;max-height:100%;object-fit:contain;" /></div>
       <div style="flex:1;">
         <h1 style="margin:0;font-size:21px;">${esc(task.coachName)}</h1>
         <p style="color:#64748b;margin:2px 0 0;font-size:13px;">${esc(task.courseTitle)}${task.courseNumber ? ` (#${esc(task.courseNumber)})` : ""}</p>
       </div>
-      ${task.memberFederation !== "FA" ? `<div style="width:44px;height:44px;border-radius:9px;background:#fff;border:1px solid #e2e8f0;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden;"><img src="/api/logo-proxy?url=${encodeURIComponent((MEMBER_FEDERATIONS.find(m => m.key === "FA") || {}).logoUrl || "")}" alt="Football Australia logo" style="max-width:100%;max-height:100%;object-fit:contain;" /></div>` : ""}
+      ${task.memberFederation !== "FA" ? `<div style="width:44px;height:44px;border-radius:9px;background:#fff;border:1px solid #e2e8f0;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden;"><img src="${memberFederationLogo("FA")}" alt="Football Australia logo" style="max-width:100%;max-height:100%;object-fit:contain;" /></div>` : ""}
     </div>
     <p style="font-size:13px;margin:0 0 20px 0;">Attendance: <strong>${task.attendancePercent}%</strong> · Online Modules: <strong>${task.onlineModulesPercent || 0}%</strong> · Coursework: <strong>${total > 0 ? `${done}/${total}` : "—"}</strong></p>
     <h2 style="margin:0 0 8px 0;">Still to Complete</h2>
@@ -6928,7 +6963,7 @@ function buildOutstandingCandidateHtml(task, coach) {
 const PDF_TICK_SVG = '<svg width="14" height="14" viewBox="0 0 14 14" style="vertical-align:-2px"><path d="M2 7.5l3.2 3.2L12 3.8" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const PDF_EMPTY_BOX = '<span style="display:inline-block;width:11px;height:11px;border:1.5px solid #94a3b8;border-radius:2px;vertical-align:-1px"></span>';
 function buildCandidateHtml(task, coach, observations, proxyLogos = false) {
-  const logoSrc = (u) => proxyLogos ? `/api/logo-proxy?url=${encodeURIComponent(u || "")}` : (u || "");
+  const logoSrc = (u) => absLogo(u);
   const esc = (s) => (s || "").toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const { done, total } = courseworkProgress(task, coach?.topics);
   const items = total > 0 ? courseworkItems(task, coach?.topics, task.team) : [];
@@ -8032,7 +8067,7 @@ function RapaTab({ session, educators, adminSettings, adminLockouts, recordAdmin
 function buildCetAssessmentHtml(a, proxyLogos = false) {
   const esc = (x) => (x || "").toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const nl = (x) => esc(x).replace(/\n/g, "<br/>");
-  const logo = (u) => proxyLogos ? `/api/logo-proxy?url=${encodeURIComponent(u || "")}` : (u || "");
+  const logo = (u) => absLogo(u);
   const badgeFor = (r) => {
     const cls = r === "Strong" ? "badge-3" : r === "Developing" ? "badge-2" : r === "Needs attention" ? "badge-1" : "badge-none";
     return `<span class="badge ${cls}">${esc(r) || "—"}</span>`;
@@ -14270,7 +14305,7 @@ function buildSingleObservationHtml(obs) {
             <p class="subtitle">${esc(obs.coachName) || "—"}${obs.pairRole ? ` · ${esc(PAIR_ROLE_LABEL[obs.pairRole] || obs.pairRole)}${(obs.pairWith || []).length ? " with " + esc((obs.pairWith || []).join(" and ")) : ""}` : ""}</p>
           </div>
           <span class="type-badge">${obs.sessionType === "formal" ? `Formal · ${esc(obs.formalCourseName)}${obs.courseNumber ? ` (#${esc(obs.courseNumber)})` : ""}${obs.diplomaBlock ? " · " + esc(obs.diplomaBlock) : ""}` : "Informal Club Session"}</span>
-          ${obs.memberFederation !== "FA" ? `<div class="header-icon"><img src="${(MEMBER_FEDERATIONS.find(m => m.key === "FA") || {}).logoUrl || ""}" alt="Football Australia logo" /></div>` : ""}
+          ${obs.memberFederation !== "FA" ? `<div class="header-icon"><img src="${memberFederationLogo("FA")}" alt="Football Australia logo" /></div>` : ""}
         </div>
 
 ${buildObservationInnerHtml(obs)}

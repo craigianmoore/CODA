@@ -58,18 +58,18 @@ const STEPS = [
   },
 ];
 
-const FA_LOGO_URL = "https://footballaustralia.com.au/sites/default/files/styles/image_300x/public/2020-12/18128_FA_Website-Header-Logo_FA.png?itok=18GbS1cR";
+const FA_LOGO_URL = "/logos/FA.png";
 
 const MEMBER_FEDERATIONS = [
-  { key: "Capital", label: "Capital Football", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2020-03/caplognpl.png?itok=72Yn6G9K", scale: 1.2 },
-  { key: "FNSW", label: "Football NSW", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2019-07/FNSW%20-%20500x500_0.png?itok=gZT5_9tI" },
-  { key: "FNT", label: "Football Northern Territory", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2019-06/FFNT-500x500.png?itok=4jv-0bEU" },
-  { key: "FQ", label: "Football Queensland", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2019-06/FQ-500x500.png?itok=1tFQhETo" },
-  { key: "FSA", label: "Football South Australia", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2019-11/FootballSA-520x520.png?itok=7701s1eg" },
-  { key: "FTas", label: "Football Tasmania", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2019-06/FT-500x500.png?itok=ApnEG5Y_" },
-  { key: "FV", label: "Football Victoria", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2022-05/FFV-Memfed-BrandedCard.png?itok=XO8-QVPx" },
-  { key: "FWest", label: "Football West", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2019-06/FW-500x500.png?itok=u-RYKimY" },
-  { key: "NNSWF", label: "Northern NSW Football", logoUrl: "https://footballaustralia.com.au/sites/default/files/styles/image_600x/public/2020-06/Untitled-14.jpg?itok=Df5mdHPr", scale: 1.7 },
+  { key: "Capital", label: "Capital Football", logoUrl: "/logos/Capital.png", scale: 1.2 },
+  { key: "FNSW", label: "Football NSW", logoUrl: "/logos/FNSW.png" },
+  { key: "FNT", label: "Football Northern Territory", logoUrl: "/logos/FNT.png" },
+  { key: "FQ", label: "Football Queensland", logoUrl: "/logos/FQ.png" },
+  { key: "FSA", label: "Football South Australia", logoUrl: "/logos/FSA.png" },
+  { key: "FTas", label: "Football Tasmania", logoUrl: "/logos/FTas.png" },
+  { key: "FV", label: "Football Victoria", logoUrl: "/logos/FV.png" },
+  { key: "FWest", label: "Football West", logoUrl: "/logos/FWest.png" },
+  { key: "NNSWF", label: "Northern NSW Football", logoUrl: "/logos/NNSWF.jpg", scale: 1.7 },
 ];
 
 export default function LandingPage() {
