@@ -78,7 +78,8 @@ export async function POST(request) {
       // Writes must stay inside what the caller may see: both the record being
       // replaced and the one being saved. (CET course-progress writes are left open
       // because the app records them for candidates on courses a CET is running.)
-      const guard = scope && !(table === "completed_tasks" && s.kind === "cet");
+      // Saving stays open for CETs on course progress, but DELETING is held to what they can see.
+      const guard = scope && !(table === "completed_tasks" && s.kind === "cet" && b.op === "upsert");
       if (guard) {
         const id = String(b.op === "upsert" ? (b.item && b.item.id) || "" : b.id || "");
         const { data: cur } = await sb.from(table).select("id, data").eq("id", id).maybeSingle();
