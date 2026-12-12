@@ -17,7 +17,7 @@ export async function GET(request) {
   const sess = await getSession(request);
   if (!sess) return NextResponse.json({ error: "Sign in to continue." }, { status: 401, headers: NS });
   const cetId = new URL(request.url).searchParams.get("cetId") || "";
-  if (!cetId) return NextResponse.json({ grant: { assignedCourseNumbers: [], coordinatorMfs: [] } }, { headers: NS });
+  if (!cetId || (sess.kind === "cet" && String(sess.cet.id) !== String(cetId))) return NextResponse.json({ grant: { assignedCourseNumbers: [], coordinatorMfs: [] } }, { headers: NS });
   try {
     const all = await loadCetAccess(adminClient());
     return NextResponse.json({ grant: all[cetId] || { assignedCourseNumbers: [], coordinatorMfs: [] } }, { headers: NS });
