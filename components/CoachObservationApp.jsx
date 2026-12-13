@@ -2942,6 +2942,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
             coaches={coaches} courses={courses} saveCoaches={saveCoaches}
             completedTasks={completedTasks} saveCompletedTasks={saveCompletedTasks}
             onBulkDelete={handleBulkDeleteCompletedTasks}
+            educators={educators} saveEducators={saveEducators}
             observations={observations}
             onViewReport={(id) => { setReportId(id); setTab("report"); }}
             onEditDraft={handleEditDraft}
@@ -5169,6 +5170,243 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
   );
 }
 
+// ---------------------------------------------------------------------------
+// CET training and approval. Stored on the CET record as `training`:
+//   approvals[level] = { fa: {date, by, note}, trained: {date, by}, mf: {date, by} }
+//   observed[]       = { id, courseNumber, courseTitle, level, mf, dateFrom, dateTo, attended }
+// Sign-offs are written by a Full Admin or MF Admin only (the server enforces this too).
+const CET_APPROVAL_LEVELS = [
+  { key: "miniroos", label: "MiniRoos", rank: 0, strict: false },
+  { key: "FoF", label: "Foundation (FoF)", rank: 1, strict: false },
+  { key: "C", label: "C Diploma", rank: 2, strict: true },
+  { key: "B", label: "B Diploma", rank: 3, strict: true },
+];
+const cetHasAQualification = (level) => /\b(a|pro)\s+(diploma|licen[cs]e)\b/i.test(level || "");
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const newTrainId = () => "ct" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function cetObservedAtLevel(cet, levelKey) {
+  const need = (CET_PRESENT_LEVELS.find(l => l.key === levelKey) || {}).rank || 0;
+  return ((cet.training && cet.training.observed) || []).filter(o => o.attended !== false && cetLevelRank(o.level) >= need);
+}
+// The ticks for one level. MF approval is only allowed once every other tick is in.
+function cetTrainingChecks(cet, levelKey) {
+  const lv = CET_APPROVAL_LEVELS.find(l => l.key === levelKey);
+  const ap = ((cet.training && cet.training.approvals) || {})[levelKey] || {};
+  const okDate = (st) => st === "ok" || st === "soon";
+  const checks = [
+    { key: "wwcc", label: "Working With Children Check current", ok: okDate(expiryStatus(cet.wwccExpiry)), detail: cet.wwccExpiry ? fmtGbDate(cet.wwccExpiry) : "not recorded" },
+    { key: "firstaid", label: "First Aid current", ok: okDate(expiryStatus(cet.firstAidExpiry)), detail: cet.firstAidExpiry ? fmtGbDate(cet.firstAidExpiry) : "not recorded" },
+  ];
+  if (lv.strict) {
+    const obs = cetObservedAtLevel(cet, levelKey);
+    checks.push(
+      { key: "qual", label: "A Diploma or above", ok: cetHasAQualification(cet.level), detail: cet.level || "no level recorded" },
+      { key: "fa", label: "Football Australia sign-off", ok: !!ap.fa, detail: ap.fa ? `${fmtGbDate(ap.fa.date)}${ap.fa.by ? " · recorded by " + ap.fa.by : ""}${ap.fa.note ? " · " + ap.fa.note : ""}` : "not recorded" },
+      { key: "observed", label: `Observed a ${lv.label} course`, ok: obs.length > 0, detail: obs.length ? obs.map(o => `${o.courseNumber || o.courseTitle}${o.dateFrom ? " " + fmtGbDate(o.dateFrom) : ""}`).join(", ") : "no attended course recorded" },
+      { key: "trained", label: "Training completed", ok: !!ap.trained, detail: ap.trained ? fmtGbDate(ap.trained.date) : "not recorded" },
+    );
+  }
+  const ready = checks.every(c => c.ok);
+  return { checks, ready, mf: ap.mf || null, ap };
+}
+// Course numbers a CET could have observed, from the course progress records.
+function cetCourseChoices(completedTasks) {
+  const m = new Map();
+  (completedTasks || []).forEach(t => {
+    const n = String(t.courseNumber || "").trim();
+    if (n && !m.has(n)) m.set(n, { courseNumber: n, courseTitle: t.courseTitle || "", mf: t.memberFederation || "" });
+  });
+  return [...m.values()].sort((a, b) => a.courseNumber.localeCompare(b.courseNumber, undefined, { numeric: true }));
+}
+function levelKeyForTitle(title) {
+  return isADiploma(title) ? "A" : isBDiploma(title) ? "B" : isCDiploma(title) ? "C" : /foundation|fof|miniroos|fogk|fofu/i.test(title || "") ? "FoF" : "";
+}
+function cetSignerState(session, cet) {
+  const tier = session && session.kind === "admin" ? session.tier : "";
+  const mfs = (session && session.memberFederations) || [];
+  const canSign = tier === "master" || (tier === "lead" && (cet.memberFederations || []).some(k => mfs.includes(k)));
+  return { tier, canSign, by: (session && session.name) || "" };
+}
+
+function CetTrainingPanel({ cet, educators, saveEducators, session, completedTasks }) {
+  const { canSign, by } = cetSignerState(session, cet);
+  const [faLevel, setFaLevel] = useState("");
+  const [faDate, setFaDate] = useState(todayIso());
+  const [faNote, setFaNote] = useState("");
+  const [obsCourse, setObsCourse] = useState("");
+  const [obsLevel, setObsLevel] = useState("");
+  const [obsFrom, setObsFrom] = useState("");
+  const [obsTo, setObsTo] = useState("");
+  const choices = useMemo(() => cetCourseChoices(completedTasks), [completedTasks]);
+  const training = cet.training || {};
+  function patch(fn) {
+    if (!canSign) return;
+    saveEducators(educators.map(c => {
+      if (c.id !== cet.id) return c;
+      const t = { approvals: {}, observed: [], ...(c.training || {}) };
+      t.approvals = { ...(t.approvals || {}) };
+      t.observed = [...(t.observed || [])];
+      return { ...c, training: fn(t, c) || t };
+    }));
+  }
+  const setStep = (levelKey, step, on, extra = {}) => patch(t => {
+    const cur = { ...(t.approvals[levelKey] || {}) };
+    if (on) cur[step] = { date: extra.date || todayIso(), by, ...(extra.note ? { note: extra.note } : {}) }; else delete cur[step];
+    t.approvals[levelKey] = cur;
+    return t;
+  });
+  function approve(levelKey) {
+    // Raise the "can present up to" level used elsewhere in CODA (never lowers it).
+    const lv = CET_APPROVAL_LEVELS.find(l => l.key === levelKey);
+    if (lv && canSign) {
+      saveEducators(educators.map(c => c.id === cet.id ? {
+        ...c,
+        presentLevel: ["FoF", "C", "B"].includes(levelKey) && cetLevelRank(levelKey) > cetLevelRank(c.presentLevel) ? levelKey : c.presentLevel,
+        training: { ...(c.training || {}), approvals: { ...((c.training || {}).approvals || {}), [levelKey]: { ...(((c.training || {}).approvals || {})[levelKey] || {}), mf: { date: todayIso(), by } } }, observed: (c.training || {}).observed || [] },
+      } : c));
+    }
+  }
+  function addObserved() {
+    const ch = choices.find(x => x.courseNumber === obsCourse);
+    if (!obsCourse) return;
+    patch(t => {
+      t.observed.push({ id: newTrainId(), courseNumber: obsCourse, courseTitle: ch ? ch.courseTitle : "", level: obsLevel || levelKeyForTitle(ch && ch.courseTitle), mf: ch ? ch.mf : "", dateFrom: obsFrom, dateTo: obsTo, attended: true });
+      return t;
+    });
+    setObsCourse(""); setObsLevel(""); setObsFrom(""); setObsTo("");
+  }
+  return (
+    <div className="mt-3 border-t border-slate-100 pt-3 space-y-4">
+      <p className="text-xs font-medium text-slate-500">CET training and approval{!canSign && <span className="font-normal text-slate-400"> · view only (a Full Admin or MF Admin records sign-offs)</span>}</p>
+      {CET_APPROVAL_LEVELS.map(lv => {
+        const st = cetTrainingChecks({ ...cet, training }, lv.key);
+        return (
+          <div key={lv.key} className="border border-slate-200 rounded-lg p-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <p className="text-sm font-semibold text-slate-800">{lv.label}</p>
+              {st.mf
+                ? <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Approved {fmtGbDate(st.mf.date)}{st.mf.by ? ` · ${st.mf.by}` : ""}</span>
+                : <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">{st.ready ? "Ready for MF approval" : "Not yet approved"}</span>}
+            </div>
+            <ul className="mt-2 space-y-1">
+              {st.checks.map(c => (
+                <li key={c.key} className="flex items-start gap-2 text-xs">
+                  <span className={`mt-0.5 inline-block w-4 h-4 rounded-full text-center leading-4 text-[10px] font-bold ${c.ok ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-500"}`}>{c.ok ? "✓" : ""}</span>
+                  <span className="text-slate-700">{c.label} <span className="text-slate-400">· {c.detail}</span></span>
+                  {canSign && c.key === "trained" && (c.ok
+                    ? <button type="button" onClick={() => setStep(lv.key, "trained", false)} className="ml-auto text-[11px] text-slate-400 hover:text-red-600">Clear</button>
+                    : <button type="button" onClick={() => setStep(lv.key, "trained", true)} className="ml-auto text-[11px] font-semibold text-indigo-600 hover:text-indigo-700">Tick, today</button>)}
+                  {canSign && c.key === "fa" && c.ok && <button type="button" onClick={() => setStep(lv.key, "fa", false)} className="ml-auto text-[11px] text-slate-400 hover:text-red-600">Clear</button>}
+                </li>
+              ))}
+            </ul>
+            {lv.strict && canSign && !st.ap.fa && (
+              <div className="mt-2 flex gap-2 flex-wrap items-end">
+                {faLevel === lv.key ? (
+                  <>
+                    <label className="text-[11px] text-slate-500">FA sign-off date
+                      <input type="date" value={faDate} onChange={e => setFaDate(e.target.value)} className="mt-0.5 block border border-slate-300 rounded-lg px-2 py-1.5 text-sm" /></label>
+                    <label className="text-[11px] text-slate-500 flex-1 min-w-[10rem]">Reference or note
+                      <input value={faNote} onChange={e => setFaNote(e.target.value)} placeholder="e.g. FA email, date approved" className="mt-0.5 block w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" /></label>
+                    <button type="button" onClick={() => { setStep(lv.key, "fa", true, { date: faDate, note: faNote.trim() }); setFaLevel(""); setFaNote(""); }} className="text-xs font-semibold text-indigo-600">Save FA sign-off</button>
+                    <button type="button" onClick={() => setFaLevel("")} className="text-xs text-slate-500">Cancel</button>
+                  </>
+                ) : <button type="button" onClick={() => { setFaLevel(lv.key); setFaDate(todayIso()); }} className="text-xs font-semibold text-indigo-600 hover:text-indigo-700">Record FA sign-off</button>}
+              </div>
+            )}
+            <div className="mt-2">
+              {canSign && !st.mf && <button type="button" disabled={!st.ready} onClick={() => approve(lv.key)}
+                className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-600 text-white disabled:opacity-40 disabled:cursor-not-allowed">Approve as MF</button>}
+              {canSign && st.mf && <button type="button" onClick={() => setStep(lv.key, "mf", false)} className="text-xs text-slate-500 hover:text-red-600">Withdraw approval</button>}
+              {canSign && !st.mf && !st.ready && <span className="ml-2 text-[11px] text-slate-400">Every tick above is needed first.</span>}
+            </div>
+          </div>
+        );
+      })}
+      <div>
+        <p className="text-xs font-medium text-slate-500 mb-1.5">Courses observed</p>
+        {((training.observed) || []).length === 0 && <p className="text-xs text-slate-400">None recorded.</p>}
+        {((training.observed) || []).map(o => (
+          <div key={o.id} className="flex items-center gap-2 text-xs py-1 border-b border-slate-100">
+            <span className="font-medium text-slate-700">{o.courseNumber || "—"}</span>
+            <span className="text-slate-500">{o.courseTitle}{o.level ? ` · ${o.level}` : ""}</span>
+            <span className="text-slate-400">{o.dateFrom ? fmtGbDate(o.dateFrom) : ""}{o.dateTo ? ` – ${fmtGbDate(o.dateTo)}` : ""}</span>
+            {canSign && <>
+              <label className="ml-auto flex items-center gap-1 text-slate-500"><input type="checkbox" checked={o.attended !== false} onChange={e => patch(t => { t.observed = t.observed.map(x => x.id === o.id ? { ...x, attended: e.target.checked } : x); return t; })} /> attended</label>
+              <button type="button" onClick={() => patch(t => { t.observed = t.observed.filter(x => x.id !== o.id); return t; })} className="text-slate-400 hover:text-red-600">Remove</button>
+            </>}
+          </div>
+        ))}
+        {canSign && (
+          <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-2 items-end">
+            <label className="text-[11px] text-slate-500 col-span-2">Course
+              <select value={obsCourse} onChange={e => { setObsCourse(e.target.value); const ch = choices.find(x => x.courseNumber === e.target.value); setObsLevel(levelKeyForTitle(ch && ch.courseTitle)); }} className="mt-0.5 block w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white">
+                <option value="">Choose a course</option>
+                {choices.map(c => <option key={c.courseNumber} value={c.courseNumber}>{c.courseNumber} · {c.courseTitle}</option>)}
+              </select></label>
+            <label className="text-[11px] text-slate-500">Level
+              <select value={obsLevel} onChange={e => setObsLevel(e.target.value)} className="mt-0.5 block w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white">
+                <option value="">—</option>{CET_PRESENT_LEVELS.map(l => <option key={l.key} value={l.key}>{l.label}</option>)}
+              </select></label>
+            <label className="text-[11px] text-slate-500">From
+              <input type="date" value={obsFrom} onChange={e => setObsFrom(e.target.value)} className="mt-0.5 block w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" /></label>
+            <label className="text-[11px] text-slate-500">To
+              <input type="date" value={obsTo} onChange={e => setObsTo(e.target.value)} className="mt-0.5 block w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" /></label>
+            <button type="button" disabled={!obsCourse} onClick={addObserved} className="text-xs font-semibold text-indigo-600 disabled:opacity-40 text-left">Add</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// On a course card: the CETs in training who are observing this course, with their attendance.
+function CetTraineesPanel({ group, educators, saveEducators, session }) {
+  const [pick, setPick] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const mf = dominantMfForGroup(group);
+  const level = levelKeyForTitle(group.courseTitle);
+  const rows = (educators || []).map(c => ({ c, o: ((c.training && c.training.observed) || []).find(x => String(x.courseNumber) === String(group.courseNumber)) })).filter(r => r.o);
+  const tier = session && session.kind === "admin" ? session.tier : "";
+  const mfs = (session && session.memberFederations) || [];
+  const canSignFor = (c) => tier === "master" || (tier === "lead" && (c.memberFederations || []).some(k => mfs.includes(k)));
+  const candidates = (educators || []).filter(c => canSignFor(c) && !rows.some(r => r.c.id === c.id));
+  const write = (cetId, fn) => saveEducators(educators.map(c => {
+    if (c.id !== cetId) return c;
+    const t = { approvals: {}, observed: [], ...(c.training || {}) };
+    t.observed = fn([...(t.observed || [])]);
+    return { ...c, training: t };
+  }));
+  return (
+    <div className="mx-4 mb-3 border border-slate-200 rounded-lg p-3 bg-slate-50/50">
+      <p className="text-xs font-semibold text-slate-700">CETs in training on this course</p>
+      {rows.length === 0 && <p className="text-xs text-slate-400 mt-1">No CETs recorded as observing.</p>}
+      {rows.map(({ c, o }) => (
+        <div key={c.id} className="flex items-center gap-2 text-xs py-1 border-b border-slate-100 flex-wrap">
+          <span className="font-medium text-slate-700">{c.name}</span>
+          <span className="text-slate-400">{o.dateFrom ? fmtGbDate(o.dateFrom) : ""}{o.dateTo ? ` – ${fmtGbDate(o.dateTo)}` : ""}</span>
+          {canSignFor(c) ? <>
+            <label className="ml-auto flex items-center gap-1 text-slate-500"><input type="checkbox" checked={o.attended !== false} onChange={e => write(c.id, arr => arr.map(x => x.id === o.id ? { ...x, attended: e.target.checked } : x))} /> attended</label>
+            <button type="button" onClick={() => write(c.id, arr => arr.filter(x => x.id !== o.id))} className="text-slate-400 hover:text-red-600">Remove</button>
+          </> : <span className="ml-auto text-slate-500">{o.attended !== false ? "attended" : "did not attend"}</span>}
+        </div>
+      ))}
+      {candidates.length > 0 && (
+        <div className="mt-2 flex gap-2 flex-wrap items-end">
+          <label className="text-[11px] text-slate-500 flex-1 min-w-[10rem]">Add a CET
+            <select value={pick} onChange={e => setPick(e.target.value)} className="mt-0.5 block w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white">
+              <option value="">Choose a CET</option>{candidates.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select></label>
+          <label className="text-[11px] text-slate-500">From<input type="date" value={from} onChange={e => setFrom(e.target.value)} className="mt-0.5 block border border-slate-300 rounded-lg px-2 py-1.5 text-sm" /></label>
+          <label className="text-[11px] text-slate-500">To<input type="date" value={to} onChange={e => setTo(e.target.value)} className="mt-0.5 block border border-slate-300 rounded-lg px-2 py-1.5 text-sm" /></label>
+          <button type="button" disabled={!pick} onClick={() => { write(pick, arr => [...arr, { id: newTrainId(), courseNumber: group.courseNumber, courseTitle: group.courseTitle || "", level, mf, dateFrom: from, dateTo: to, attended: true }]); setPick(""); }} className="text-xs font-semibold text-indigo-600 disabled:opacity-40">Add</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CetTab({ educators, saveEducators, observations, adminSettings, adminLockouts, recordAdminAttempt, goHistoryForCet, session, completedTasks }) {
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
@@ -5184,6 +5422,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
   const [searchQuery, setSearchQuery] = useState("");
   const [mfFilter, setMfFilter] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [trainingCetId, setTrainingCetId] = useState(null);
   const [editingMfId, setEditingMfId] = useState(null);
   const [editingMfSelection, setEditingMfSelection] = useState([]);
   // Course access (who may see which courses) — Full Admin, MF Admin and MF
@@ -5791,6 +6030,10 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                             className="text-xs font-semibold text-indigo-600 border border-indigo-200 px-2 py-1 rounded-md hover:bg-indigo-50 whitespace-nowrap">
                             MF
                           </button>
+                          <button onClick={() => setTrainingCetId(trainingCetId === c.id ? null : c.id)}
+                            className="text-xs font-semibold text-emerald-700 border border-emerald-200 px-2 py-1 rounded-md hover:bg-emerald-50 whitespace-nowrap">
+                            Training
+                          </button>
                           {canGrantAccess && (
                             <button onClick={() => editingAccessId === c.id ? setEditingAccessId(null) : startEditAccess(c)}
                               className="text-xs font-semibold text-violet-600 border border-violet-200 px-2 py-1 rounded-md hover:bg-violet-50 whitespace-nowrap">
@@ -5840,6 +6083,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                           </div>
                         </div>
                       )}
+                      {trainingCetId === c.id && <CetTrainingPanel cet={c} educators={educators} saveEducators={saveEducators} session={session} completedTasks={completedTasks} />}
                       {editingMfId === c.id && (
                         <div className="mt-3 border-t border-slate-100 pt-3">
                           <p className="text-xs font-medium text-slate-500 mb-1.5">Assign to Member Federation(s)</p>
@@ -9129,7 +9373,7 @@ function PairsPanel({ group, blockOptions, initialBlock, completedTasks, saveCom
   );
 }
 
-function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, saveCompletedTasks, onBulkDelete, observations, onViewReport, onEditDraft, closedCourseNumbers, saveClosedCourseNumbers, closedCourseBlocks, saveClosedCourseBlocks, newLabelCourses, saveNewLabelCourses, adminSettings, adminLockouts, recordAdminAttempt, jumpTaskRef, onJumpHandledCb, session }) {
+function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, saveCompletedTasks, onBulkDelete, observations, onViewReport, onEditDraft, closedCourseNumbers, saveClosedCourseNumbers, closedCourseBlocks, saveClosedCourseBlocks, newLabelCourses, saveNewLabelCourses, adminSettings, adminLockouts, recordAdminAttempt, jumpTaskRef, onJumpHandledCb, session, educators, saveEducators }) {
   // Duplicate detection & merge for Completed Tasks — a different problem
   // from duplicate coach/CET profiles: this catches the same person, same
   // course, showing up as TWO separate attendance/checklist records (from
@@ -9264,6 +9508,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
   const [expandedCourses, setExpandedCourses] = useState(() => new Set());
   const [columnsPanelCourse, setColumnsPanelCourse] = useState(null);
   const [pairsPanelCourse, setPairsPanelCourse] = useState(null);
+  const [traineesCourse, setTraineesCourse] = useState(null);
   const [columnToRemove, setColumnToRemove] = useState(null);
   async function removeCourseColumn(records, label) {
     const ids = new Set(records.map(r => r.id));
@@ -11322,6 +11567,12 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                               Pairs
                             </button>
                           )}
+                          {g.courseNumber && (
+                            <button type="button" onClick={e => { e.stopPropagation(); setTraineesCourse(traineesCourse === g.courseNumber ? null : g.courseNumber); }}
+                              className="text-xs font-semibold text-emerald-700 border border-emerald-200 px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 whitespace-nowrap">
+                              CETs in training
+                            </button>
+                          )}
                           {g.records.some(t => t.sheetDriven && (t.customItems || []).length > 0) && (
                             <button type="button" onClick={e => { e.stopPropagation(); setColumnToRemove(null); setColumnsPanelCourse(columnsPanelCourse === (g.courseNumber || "none") ? null : (g.courseNumber || "none")); }}
                               className="text-xs font-semibold text-slate-600 border border-slate-200 px-2.5 py-1.5 rounded-lg hover:bg-slate-50 whitespace-nowrap">
@@ -11334,6 +11585,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                           </label>
                         </div>
                       </div>
+                      {!isCollapsed && traineesCourse && traineesCourse === g.courseNumber && <CetTraineesPanel group={g} educators={educators} saveEducators={saveEducators} session={session} />}
                       {!isCollapsed && pairsPanelCourse && pairsPanelCourse === g.courseNumber && (() => {
                         const blockOpts = (isBDiploma(g.courseTitle) || isADiploma(g.courseTitle)) ? diplomaBlocksFor(g.courseTitle, g.records) : ["Course"];
                         const groupMf = dominantMfForGroup(g);
