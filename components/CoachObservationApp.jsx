@@ -5407,6 +5407,36 @@ function CetTraineesPanel({ group, educators, saveEducators, session }) {
   );
 }
 
+// CET activity. "Not active" is either ticked by an admin, or automatic when a CET has had no
+// course for 24 months. From 18 months (6 months before) they get a warning. The latest of:
+// observations they have recorded, courses they attended in training, and a date an admin enters.
+function cetLastCourse(cet, observations) {
+  const key = String(cet.name || "").trim().toLowerCase();
+  const dates = [];
+  (observations || []).forEach(o => { if (key && String(o.coachEducatorName || "").trim().toLowerCase() === key && /^\d{4}-\d{2}-\d{2}/.test(o.date || "")) dates.push(o.date.slice(0, 10)); });
+  ((cet.training && cet.training.observed) || []).forEach(o => { if (o.attended !== false) [o.dateTo, o.dateFrom].forEach(d => { if (/^\d{4}-\d{2}-\d{2}$/.test(d || "")) dates.push(d); }); });
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cet.lastCourseDate || "")) dates.push(cet.lastCourseDate);
+  return dates.sort().pop() || "";
+}
+const addMonthsIso = (iso, n) => { const d = new Date(iso + "T00:00:00"); d.setMonth(d.getMonth() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+// status: "inactive" (ticked or 24 months), "warning" (inside the last 6 months), "ok", "unknown" (no course on record).
+function cetActivityStatus(cet, observations) {
+  const last = cetLastCourse(cet, observations);
+  if (cet.inactive) return { status: "inactive", manual: true, last };
+  if (!last) return { status: "unknown", last };
+  const today = todayIso();
+  const lapse = addMonthsIso(last, 24);
+  if (today >= lapse) return { status: "inactive", manual: false, last, lapse };
+  if (today >= addMonthsIso(last, 18)) return { status: "warning", last, lapse };
+  return { status: "ok", last, lapse };
+}
+function CetActivityChip({ cet, observations }) {
+  const a = cetActivityStatus(cet, observations);
+  if (a.status === "inactive") return <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-700 text-white" title={a.manual ? "Marked not active" : `No course since ${fmtGbDate(a.last)}`}>Not active{a.manual ? "" : " · 2 yrs no course"}</span>;
+  if (a.status === "warning") return <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800" title={`Last course ${fmtGbDate(a.last)}`}>Becomes not active {fmtGbDate(a.lapse)}</span>;
+  return null;
+}
+
 function CetTab({ educators, saveEducators, observations, adminSettings, adminLockouts, recordAdminAttempt, goHistoryForCet, session, completedTasks }) {
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
@@ -5510,6 +5540,8 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
   const [editingWwccNumber, setEditingWwccNumber] = useState("");
   const [editingWwccExpiry, setEditingWwccExpiry] = useState("");
   const [editingFirstAidExpiry, setEditingFirstAidExpiry] = useState("");
+  const [editingInactive, setEditingInactive] = useState(false);
+  const [editingLastCourse, setEditingLastCourse] = useState("");
   const [selectedCetIds, setSelectedCetIds] = useState(() => new Set());
   const [bulkMfPicker, setBulkMfPicker] = useState("");
   const [bulkMfMsg, setBulkMfMsg] = useState("");
@@ -5523,6 +5555,8 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
     setEditingWwccNumber(cet.wwccNumber || "");
     setEditingWwccExpiry(cet.wwccExpiry || "");
     setEditingFirstAidExpiry(cet.firstAidExpiry || "");
+    setEditingInactive(!!cet.inactive);
+    setEditingLastCourse(cet.lastCourseDate || "");
   }
 
   function handleEditDetailsLevelOptionChange(value) {
@@ -5532,7 +5566,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
 
   function saveEditDetails() {
     const finalLevel = editingDetailsLevelOption === "__other__" ? editingDetailsLevel.trim() : editingDetailsLevelOption;
-    saveEducators(educators.map(c => c.id === editingDetailsId ? { ...c, club: editingDetailsClub.trim(), level: finalLevel, presentLevel: editingPresentLevel, wwccNumber: editingWwccNumber.trim(), wwccExpiry: editingWwccExpiry, firstAidExpiry: editingFirstAidExpiry } : c));
+    saveEducators(educators.map(c => c.id === editingDetailsId ? { ...c, club: editingDetailsClub.trim(), level: finalLevel, presentLevel: editingPresentLevel, wwccNumber: editingWwccNumber.trim(), wwccExpiry: editingWwccExpiry, firstAidExpiry: editingFirstAidExpiry, inactive: editingInactive, lastCourseDate: editingLastCourse } : c));
     setEditingDetailsId(null);
   }
 
@@ -6009,6 +6043,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                             <div className="flex gap-1 flex-wrap mt-1.5">
                               <ExpiryChip label="WWCC" iso={c.wwccExpiry} />
                               <ExpiryChip label="First Aid" iso={c.firstAidExpiry} />
+                              <CetActivityChip cet={c} observations={observations} />
                               {c.wwccNumber && <span className="text-[10px] text-slate-500 px-1 py-0.5">WWCC no. {c.wwccNumber}</span>}
                             </div>
                           </div>
@@ -6076,6 +6111,12 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                                   className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
                               </label>
                             </div>
+                            <p className="text-xs font-medium text-slate-500 pt-1">Activity</p>
+                            <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={editingInactive} onChange={e => setEditingInactive(e.target.checked)} /> Not active</label>
+                            <label className="text-[11px] text-slate-500 block">Last course date (optional, resets the 2 year clock)
+                              <input type="date" value={editingLastCourse} onChange={e => setEditingLastCourse(e.target.value)} className="mt-0.5 w-full sm:w-56 border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
+                            </label>
+                            <p className="text-[11px] text-slate-400">A CET with no course for 2 years shows as Not active automatically, with a warning for the 6 months before.</p>
                           </div>
                           <div className="flex gap-2">
                             <button onClick={saveEditDetails} className="text-xs font-semibold text-indigo-600 hover:text-indigo-700">Save</button>
@@ -15105,8 +15146,9 @@ function DataImportTool({ onImported }) {
 
 // Admin compliance reminders. Nothing shows unless a WWCC or First Aid date has expired or
 // expires within 30 days; the full list of every CET's dates sits in a collapsed dropdown.
-function ComplianceReminders({ educators }) {
+function ComplianceReminders({ educators, observations }) {
   const all = [];
+  const activity = (educators || []).map(c => ({ c, a: cetActivityStatus(c, observations) })).filter(x => x.a.status === "warning" || (x.a.status === "inactive" && !x.a.manual));
   (educators || []).forEach(c => {
     [["WWCC", c.wwccExpiry], ["First Aid", c.firstAidExpiry]].forEach(([what, iso]) => {
       all.push({ id: c.id + what, name: c.name, what, iso: iso || "", st: expiryStatus(iso) });
@@ -15123,6 +15165,18 @@ function ComplianceReminders({ educators }) {
           <div className="flex flex-wrap gap-1.5 mt-1.5">
             {due.map(i => (
               <span key={i.id} className={`text-xs font-medium px-2.5 py-1 rounded-full ${EXPIRY_STYLE[i.st]}`}>{i.name} · {i.what} {statusText(i)}</span>
+            ))}
+          </div>
+        </div>
+      )}
+      {activity.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2" role="alert">
+          <p className="text-sm font-semibold text-amber-900">CET activity: {activity.filter(x => x.a.status === "warning").length} nearing 2 years without a course, {activity.filter(x => x.a.status === "inactive").length} now not active</p>
+          <div className="flex flex-wrap gap-1.5 mt-1.5">
+            {activity.map(({ c, a }) => (
+              <span key={c.id} className={`text-xs font-medium px-2.5 py-1 rounded-full ${a.status === "inactive" ? "bg-slate-700 text-white" : "bg-amber-100 text-amber-800"}`}>
+                {c.name} · {a.status === "inactive" ? `no course since ${fmtGbDate(a.last)}` : `last course ${fmtGbDate(a.last)}, not active from ${fmtGbDate(a.lapse)}`}
+              </span>
             ))}
           </div>
         </div>
@@ -16216,7 +16270,7 @@ function HistoryTab({ coaches, educators, observations, completedTasks, coachId,
                 </div>
               )}
 
-              <ComplianceReminders educators={educators} />
+              <ComplianceReminders educators={educators} observations={observations} />
               <div className="border-t border-slate-100 pt-3">
                 <p className="text-sm font-semibold text-slate-800 mb-1">Admins</p>
                 <p className="text-xs text-slate-500 mb-2">
