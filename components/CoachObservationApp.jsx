@@ -5186,7 +5186,7 @@ const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 const newTrainId = () => "ct" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function cetObservedAtLevel(cet, levelKey) {
   const need = (CET_PRESENT_LEVELS.find(l => l.key === levelKey) || {}).rank || 0;
-  return ((cet.training && cet.training.observed) || []).filter(o => o.attended !== false && cetLevelRank(o.level) >= need);
+  return ((cet.training && cet.training.observed) || []).filter(o => o.attended !== false && o.role !== "tutor" && cetLevelRank(o.level) >= need);
 }
 // The ticks for one level. MF approval is only allowed once every other tick is in.
 function cetTrainingChecks(cet, levelKey) {
@@ -5218,6 +5218,8 @@ function cetCourseChoices(completedTasks) {
   });
   return [...m.values()].sort((a, b) => a.courseNumber.localeCompare(b.courseNumber, undefined, { numeric: true }));
 }
+const CET_ROLE_LABEL = { trainee: "In training", lead: "Lead CET", assistant: "Assistant CET" };
+const cetRoleOf = (o) => (o.role === "lead" || o.role === "assistant") ? o.role : "trainee";
 function levelKeyForTitle(title) {
   return isADiploma(title) ? "A" : isBDiploma(title) ? "B" : isCDiploma(title) ? "C" : /foundation|fof|miniroos|fogk|fofu/i.test(title || "") ? "FoF" : "";
 }
@@ -5237,6 +5239,8 @@ function CetTrainingPanel({ cet, educators, saveEducators, session, completedTas
   const [obsLevel, setObsLevel] = useState("");
   const [obsFrom, setObsFrom] = useState("");
   const [obsTo, setObsTo] = useState("");
+  const [obsRole, setObsRole] = useState("trainee");
+  const [obsOther, setObsOther] = useState("");
   const choices = useMemo(() => cetCourseChoices(completedTasks), [completedTasks]);
   const training = cet.training || {};
   function patch(fn) {
@@ -5268,12 +5272,13 @@ function CetTrainingPanel({ cet, educators, saveEducators, session, completedTas
   }
   function addObserved() {
     const ch = choices.find(x => x.courseNumber === obsCourse);
-    if (!obsCourse) return;
+    const other = obsOther.trim();
+    if (!obsCourse && !other) return;
     patch(t => {
-      t.observed.push({ id: newTrainId(), courseNumber: obsCourse, courseTitle: ch ? ch.courseTitle : "", level: obsLevel || levelKeyForTitle(ch && ch.courseTitle), mf: ch ? ch.mf : "", dateFrom: obsFrom, dateTo: obsTo, attended: true });
+      t.observed.push({ id: newTrainId(), courseNumber: obsCourse, courseTitle: ch ? ch.courseTitle : other, level: obsLevel || levelKeyForTitle(ch ? ch.courseTitle : other), mf: ch ? ch.mf : "", dateFrom: obsFrom, dateTo: obsTo, attended: true, role: obsRole === "trainee" ? "trainee" : obsRole === "lead" ? "lead" : "assistant" });
       return t;
     });
-    setObsCourse(""); setObsLevel(""); setObsFrom(""); setObsTo("");
+    setObsCourse(""); setObsLevel(""); setObsFrom(""); setObsTo(""); setObsOther(""); setObsRole("trainee");
   }
   return (
     <div className="mt-3 border-t border-slate-100 pt-3 space-y-4">
@@ -5324,12 +5329,13 @@ function CetTrainingPanel({ cet, educators, saveEducators, session, completedTas
         );
       })}
       <div>
-        <p className="text-xs font-medium text-slate-500 mb-1.5">Courses observed</p>
+        <p className="text-xs font-medium text-slate-500 mb-1.5">Courses observed and delivered</p>
         {((training.observed) || []).length === 0 && <p className="text-xs text-slate-400">None recorded.</p>}
         {((training.observed) || []).map(o => (
           <div key={o.id} className="flex items-center gap-2 text-xs py-1 border-b border-slate-100">
             <span className="font-medium text-slate-700">{o.courseNumber || "—"}</span>
             <span className="text-slate-500">{o.courseTitle}{o.level ? ` · ${o.level}` : ""}</span>
+            <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${cetRoleOf(o) === "trainee" ? "bg-slate-100 text-slate-600" : "bg-indigo-50 text-indigo-700"}`}>{CET_ROLE_LABEL[cetRoleOf(o)]}</span>
             <span className="text-slate-400">{o.dateFrom ? fmtGbDate(o.dateFrom) : ""}{o.dateTo ? ` – ${fmtGbDate(o.dateTo)}` : ""}</span>
             {canSign && <>
               <label className="ml-auto flex items-center gap-1 text-slate-500"><input type="checkbox" checked={o.attended !== false} onChange={e => patch(t => { t.observed = t.observed.map(x => x.id === o.id ? { ...x, attended: e.target.checked } : x); return t; })} /> attended</label>
@@ -5339,6 +5345,10 @@ function CetTrainingPanel({ cet, educators, saveEducators, session, completedTas
         ))}
         {canSign && (
           <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-2 items-end">
+            <label className="text-[11px] text-slate-500">Role
+              <select value={obsRole} onChange={e => setObsRole(e.target.value)} className="mt-0.5 block w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white">
+                <option value="trainee">In training (observing)</option><option value="lead">Lead CET</option><option value="assistant">Assistant CET</option>
+              </select></label>
             <label className="text-[11px] text-slate-500 col-span-2">Course
               <select value={obsCourse} onChange={e => { setObsCourse(e.target.value); const ch = choices.find(x => x.courseNumber === e.target.value); setObsLevel(levelKeyForTitle(ch && ch.courseTitle)); }} className="mt-0.5 block w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white">
                 <option value="">Choose a course</option>
@@ -5346,13 +5356,15 @@ function CetTrainingPanel({ cet, educators, saveEducators, session, completedTas
               </select></label>
             <label className="text-[11px] text-slate-500">Level
               <select value={obsLevel} onChange={e => setObsLevel(e.target.value)} className="mt-0.5 block w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white">
-                <option value="">—</option>{CET_PRESENT_LEVELS.map(l => <option key={l.key} value={l.key}>{l.label}</option>)}
+                <option value="">—</option><option value="miniroos">MiniRoos</option>{CET_PRESENT_LEVELS.map(l => <option key={l.key} value={l.key}>{l.label}</option>)}
               </select></label>
             <label className="text-[11px] text-slate-500">From
               <input type="date" value={obsFrom} onChange={e => setObsFrom(e.target.value)} className="mt-0.5 block w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" /></label>
             <label className="text-[11px] text-slate-500">To
               <input type="date" value={obsTo} onChange={e => setObsTo(e.target.value)} className="mt-0.5 block w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" /></label>
-            <button type="button" disabled={!obsCourse} onClick={addObserved} className="text-xs font-semibold text-indigo-600 disabled:opacity-40 text-left">Add</button>
+            <label className="text-[11px] text-slate-500 col-span-2">Or another course (MiniRoos, FoF or any course not in CODA)
+              <input value={obsOther} onChange={e => setObsOther(e.target.value)} placeholder="e.g. MiniRoos Foundation, Wodonga" className="mt-0.5 block w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" /></label>
+            <button type="button" disabled={!obsCourse && !obsOther.trim()} onClick={addObserved} className="text-xs font-semibold text-indigo-600 disabled:opacity-40 text-left">Add</button>
           </div>
         )}
       </div>
@@ -5363,6 +5375,7 @@ function CetTrainingPanel({ cet, educators, saveEducators, session, completedTas
 // On a course card: the CETs in training who are observing this course, with their attendance.
 function CetTraineesPanel({ group, educators, saveEducators, session }) {
   const [pick, setPick] = useState("");
+  const [role, setRole] = useState("lead");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const mf = dominantMfForGroup(group);
@@ -5380,11 +5393,12 @@ function CetTraineesPanel({ group, educators, saveEducators, session }) {
   }));
   return (
     <div className="mx-4 mb-3 border border-slate-200 rounded-lg p-3 bg-slate-50/50">
-      <p className="text-xs font-semibold text-slate-700">CETs in training on this course</p>
-      {rows.length === 0 && <p className="text-xs text-slate-400 mt-1">No CETs recorded as observing.</p>}
+      <p className="text-xs font-semibold text-slate-700">CETs on this course</p>
+      {rows.length === 0 && <p className="text-xs text-slate-400 mt-1">No CETs recorded on this course yet.</p>}
       {rows.map(({ c, o }) => (
         <div key={c.id} className="flex items-center gap-2 text-xs py-1 border-b border-slate-100 flex-wrap">
           <span className="font-medium text-slate-700">{c.name}</span>
+          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${cetRoleOf(o) === "trainee" ? "bg-slate-100 text-slate-600" : "bg-indigo-50 text-indigo-700"}`}>{CET_ROLE_LABEL[cetRoleOf(o)]}</span>
           <span className="text-slate-400">{o.dateFrom ? fmtGbDate(o.dateFrom) : ""}{o.dateTo ? ` – ${fmtGbDate(o.dateTo)}` : ""}</span>
           {canSignFor(c) ? <>
             <label className="ml-auto flex items-center gap-1 text-slate-500"><input type="checkbox" checked={o.attended !== false} onChange={e => write(c.id, arr => arr.map(x => x.id === o.id ? { ...x, attended: e.target.checked } : x))} /> attended</label>
@@ -5398,9 +5412,13 @@ function CetTraineesPanel({ group, educators, saveEducators, session }) {
             <select value={pick} onChange={e => setPick(e.target.value)} className="mt-0.5 block w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white">
               <option value="">Choose a CET</option>{candidates.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select></label>
+          <label className="text-[11px] text-slate-500">Role
+            <select value={role} onChange={e => setRole(e.target.value)} className="mt-0.5 block border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white">
+              <option value="lead">Lead CET</option><option value="assistant">Assistant CET</option><option value="trainee">In training</option>
+            </select></label>
           <label className="text-[11px] text-slate-500">From<input type="date" value={from} onChange={e => setFrom(e.target.value)} className="mt-0.5 block border border-slate-300 rounded-lg px-2 py-1.5 text-sm" /></label>
           <label className="text-[11px] text-slate-500">To<input type="date" value={to} onChange={e => setTo(e.target.value)} className="mt-0.5 block border border-slate-300 rounded-lg px-2 py-1.5 text-sm" /></label>
-          <button type="button" disabled={!pick} onClick={() => { write(pick, arr => [...arr, { id: newTrainId(), courseNumber: group.courseNumber, courseTitle: group.courseTitle || "", level, mf, dateFrom: from, dateTo: to, attended: true }]); setPick(""); }} className="text-xs font-semibold text-indigo-600 disabled:opacity-40">Add</button>
+          <button type="button" disabled={!pick} onClick={() => { write(pick, arr => [...arr, { id: newTrainId(), courseNumber: group.courseNumber, courseTitle: group.courseTitle || "", level, mf, dateFrom: from, dateTo: to, attended: true, role }]); setPick(""); }} className="text-xs font-semibold text-indigo-600 disabled:opacity-40">Add</button>
         </div>
       )}
     </div>
@@ -11611,7 +11629,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                           {g.courseNumber && (
                             <button type="button" onClick={e => { e.stopPropagation(); setTraineesCourse(traineesCourse === g.courseNumber ? null : g.courseNumber); }}
                               className="text-xs font-semibold text-emerald-700 border border-emerald-200 px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 whitespace-nowrap">
-                              CETs in training
+                              CETs
                             </button>
                           )}
                           {g.records.some(t => t.sheetDriven && (t.customItems || []).length > 0) && (
