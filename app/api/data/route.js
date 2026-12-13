@@ -105,6 +105,20 @@ export async function POST(request) {
         const isDraft = table === "rapa_assessments" && norm(it.status) === "draft" && prot.filter((k) => k !== "status").every((k) => norm(it[k]) === "");
         if (!same && !isFresh && !isDraft) return refuse(403, "Only a Full Admin can approve or decide this.", b.op);
       }
+      // CET training sign-offs and observed-course records: Full Admin, or an MF Admin for CETs in
+      // their own federation(s). Anyone else may save a CET but must leave `training` as it is.
+      if (b.op === "upsert" && table === "cets") {
+        const id = String((b.item && b.item.id) || "");
+        const { data: cur } = await sb.from("cets").select("data").eq("id", id).maybeSingle();
+        const before = JSON.stringify((cur && cur.data && cur.data.training) || null);
+        const after = JSON.stringify((b.item && b.item.training) || null);
+        if (before !== after) {
+          const mfsOf = (s.kind === "admin" && s.admin.memberFederations) || (s.kind === "admin" && s.admin.memberFederation ? [s.admin.memberFederation] : []);
+          const cetMfs = ((cur && cur.data && cur.data.memberFederations) || (b.item && b.item.memberFederations)) || [];
+          const ok = s.kind === "admin" && (s.admin.role === "master" || (s.admin.role === "lead" && cetMfs.some((k) => mfsOf.includes(k))));
+          if (!ok) return refuse(403, "Only a Full Admin or the CET's MF Admin can change training sign-offs.", b.op);
+        }
+      }
       if (b.op === "upsert") {
         const item = b.item;
         if (!item || typeof item !== "object" || !item.id) return deny(400, "Bad record.");
