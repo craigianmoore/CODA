@@ -1695,6 +1695,12 @@ function idpHasCandidate(idp) {
   return !!(c && (c.strengths || c.performanceGap || c.goalsPlan));
 }
 
+// True when the tutors' fields already hold everything the coach wrote (it was filled in from it), so it is not printed twice.
+function idpCandidateCovered(idp) {
+  const c = (idp && idp.candidate) || {};
+  return ["strengths", "performanceGap", "goalsPlan"].every(k => !(c[k] || "").trim() || String(idp[k] || "").includes(c[k].trim()));
+}
+
 function idpHasContent(idp) {
   if (!idp) return false;
   return !!(idp.strengths || idp.performanceGap || idp.goalsPlan || idp.fileText || idpHasCandidate(idp) || idpHasCetNotes(idp));
@@ -1702,7 +1708,9 @@ function idpHasContent(idp) {
 
 // The performance-gap text used to suggest topics: the tutors' version plus what the coach wrote themselves.
 function idpGapText(idp) {
-  return [idp && idp.performanceGap, idp && idp.candidate && idp.candidate.performanceGap].filter(Boolean).join("\n");
+  const mine = (idp && idp.performanceGap) || "";
+  const theirs = (idp && idp.candidate && idp.candidate.performanceGap) || "";
+  return [mine, theirs && !mine.includes(theirs.trim()) ? theirs : ""].filter(Boolean).join("\n");
 }
 
 // Calls the server routes that make, check and turn off a coach's IDP link.
@@ -4491,7 +4499,12 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
     const sub = coach.idp && coach.idp.candidate && coach.idp.candidate.submittedAt;
     if (sub && coach.idpSeenAt !== sub) saveCoaches(coaches.map(c => c.id === coach.id ? { ...c, idpSeenAt: sub } : c));
     setIdpEditingId(coach.id);
-    setIdpForm(coach.idp ? { ...emptyIdp(), ...coach.idp } : emptyIdp());
+    const base = coach.idp ? { ...emptyIdp(), ...coach.idp } : emptyIdp();
+    // Blank fields fill from what the coach wrote themselves. Nothing already typed is touched, and it only saves on Save IDP.
+    const cand = (coach.idp && coach.idp.candidate) || {};
+    ["strengths", "performanceGap", "goalsPlan"].forEach(k => { if (!(base[k] || "").trim() && (cand[k] || "").trim()) base[k] = cand[k]; });
+    ["yearsCoaching", "qualifications", "mentor"].forEach(k => { if (!(base[k] || "").trim() && (cand[k] || "").trim()) base[k] = cand[k]; });
+    setIdpForm(base);
     setIdpError("");
     setIdpLink(null); setIdpLinkError(""); setIdpLinkCopied(false);
     idpLinkApi({ action: "status", coachId: coach.id }).then(setIdpLink, () => setIdpLink({ active: false, unavailable: true }));
@@ -4630,7 +4643,7 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
           <p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.performanceGap) || "—"}</p>
           <h3 style="margin-bottom:4px; text-decoration:underline;">Goals / Plan</h3>
           <p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.goalsPlan) || "—"}</p>
-          ${idpHasCandidate(idp) ? `<h3 style="margin-bottom:4px; text-decoration:underline;">Coach's Own Answers${idp.candidate.submittedAt ? " (" + new Date(idp.candidate.submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) + ")" : ""}</h3>
+          ${idpHasCandidate(idp) && !idpCandidateCovered(idp) ? `<h3 style="margin-bottom:4px; text-decoration:underline;">Coach's Own Answers${idp.candidate.submittedAt ? " (" + new Date(idp.candidate.submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) + ")" : ""}</h3>
           <p style="font-size:13px; margin:0 0 4px 0;"><strong>Strengths:</strong></p><p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.candidate.strengths) || "—"}</p>
           <p style="font-size:13px; margin:0 0 4px 0;"><strong>Performance Gap:</strong></p><p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.candidate.performanceGap) || "—"}</p>
           <p style="font-size:13px; margin:0 0 4px 0;"><strong>Goals / Plan:</strong></p><p style="font-size:13px; margin-top:0; white-space:pre-wrap;">${esc(idp.candidate.goalsPlan) || "—"}</p>` : ""}
@@ -5126,7 +5139,7 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
                           </div>
                           <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
                             <p className="text-xs font-semibold text-slate-800">Share with the coach</p>
-                            <p className="text-xs text-slate-500">Send the coach a private link so they can fill in their own Strengths, Performance Gap and Goals/Plan. What they write shows up here and in their observations.</p>
+                            <p className="text-xs text-slate-500">Send the coach a private link so they can fill in their own Strengths, Performance Gap and Goals/Plan. What they write fills any empty fields above and shows in their observations. Anything you have already typed is left alone.</p>
                             {!idpLink && <p className="text-xs text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3 h-3 animate-spin" /> Checking…</p>}
                             {idpLink && idpLink.unavailable && <p className="text-xs text-amber-700">IDP links are not set up yet. Run the IDP links migration in Supabase first.</p>}
                             {idpLink && !idpLink.unavailable && idpLink.active && (
@@ -5148,7 +5161,7 @@ function CoachesTab({ coaches, observations, saveCoaches, allObservations, saveO
                             {idpLinkError && <p className="text-xs text-red-600">{idpLinkError}</p>}
                             <CoachOwnAnswers idp={c.idp} />
                             {idpHasCandidate(c.idp) && (
-                              <button onClick={() => useCoachAnswers(c)} className="text-xs font-semibold text-emerald-700 border border-emerald-300 px-2.5 py-1 rounded-md hover:bg-emerald-50">Copy their answers into the fields above</button>
+                              <button onClick={() => useCoachAnswers(c)} className="text-xs font-semibold text-emerald-700 border border-emerald-300 px-2.5 py-1 rounded-md hover:bg-emerald-50">Add their answers to the fields above</button>
                             )}
                           </div>
                           <div className="flex gap-2">
