@@ -5991,7 +5991,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                   const obsCount = observations.filter(o => (o.coachEducatorName || "").toLowerCase() === c.name.toLowerCase()).length;
                   return (
                     <div key={c.id} className="bg-white rounded-xl border border-slate-200 p-4 hover:border-slate-400 transition-colors">
-                      <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-col gap-3">
                         <div className="flex items-start gap-2 flex-1">
                           <input type="checkbox" checked={selectedCetIds.has(c.id)} onChange={() => toggleCetSelected(c.id)}
                             className="rounded border-slate-300 mt-1 shrink-0" />
@@ -6013,7 +6013,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                             </div>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-slate-100">
                           {goHistoryForCet ? (
                             <button onClick={() => goHistoryForCet(c.name)}
                               className="text-xs font-medium bg-slate-100 text-slate-600 px-2 py-1 rounded-full hover:bg-indigo-100 hover:text-indigo-700 transition-colors">
