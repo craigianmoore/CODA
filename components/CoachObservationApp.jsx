@@ -2453,6 +2453,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
   const [rapaProposals, setRapaProposals] = useState([]);
   const [rapaCatalogue, setRapaCatalogue] = useState(null);
   const [closedCourseNumbers, setClosedCourseNumbers] = useState([]);
+  const [upcomingCourses, setUpcomingCoursesState] = useState([]);
   const [closedCourseBlocks, setClosedCourseBlocks] = useState({});
   const [newLabelCourses, setNewLabelCoursesState] = useState({});
   setNewLabelCourses(newLabelCourses);
@@ -2569,7 +2570,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
     setLoading(true);
     setError(null);
     try {
-      const [c, co, ed, ob, ct, ca, ra, ri, rp, rcat, cc, cb, nlc, adm] = await Promise.all([
+      const [c, co, ed, ob, ct, ca, ra, ri, rp, rcat, cc, cb, nlc, upc, adm] = await Promise.all([
         loadCollectionSb("coaches"),
         loadCollectionSb("courses"),
         loadCollectionSb("cets"),
@@ -2583,6 +2584,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
         kvGet("closedCourseNumbers"),
         kvGet("closedCourseBlocks"),
         kvGet("newLabelCourses"),
+        kvGet("upcomingCourses"),
         loadAdminDirectory(),
       ]);
       setCoaches(c || []);
@@ -2598,6 +2600,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
       setClosedCourseNumbers(cc || []);
       setClosedCourseBlocks(cb || {});
       setNewLabelCoursesState(nlc || {});
+      setUpcomingCoursesState(Array.isArray(upc) ? upc : []);
       setAdminSettings(adm ? migrateAdminSettings(adm) : DEFAULT_ADMIN_SETTINGS);
     } catch (e) {
       setError("Could not load data.");
@@ -2646,6 +2649,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
   const saveObservations = async (v) => { setObservations(v); await syncCollectionSb("observations", observations, v); };
   const saveCompletedTasks = async (v, opts) => { setCompletedTasks(v); await (opts && opts.changedOnly ? syncChangedSb : syncCollectionSb)("completed_tasks", completedTasks, v); };
   const saveClosedCourseNumbers = async (v) => { setClosedCourseNumbers(v); await kvSet("closedCourseNumbers", v); };
+  const saveUpcomingCourses = async (v) => { setUpcomingCoursesState(v); await kvSet("upcomingCourses", v); };
   const saveNewLabelCourses = async (v) => { setNewLabelCoursesState(v); await kvSet("newLabelCourses", v); };
   const saveClosedCourseBlocks = async (v) => { setClosedCourseBlocks(v); await kvSet("closedCourseBlocks", v); };
   // Admin settings are saved through the server, which re-checks the caller.
@@ -2919,6 +2923,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
           <Dashboard
             coaches={coaches} educators={educators} observations={visibleObservations} courses={courses} drafts={drafts}
             completedTasks={completedTasks} saveCompletedTasks={saveCompletedTasks}
+            upcomingCourses={upcomingCourses} saveUpcomingCourses={saveUpcomingCourses}
             closedCourseNumbers={closedCourseNumbers} saveClosedCourseNumbers={saveClosedCourseNumbers}
             goNewObs={() => { setEditingObservationId(null); setTab("newObs"); }}
             goHistory={(cid) => { setHistoryCoachId(cid); setTab("history"); }}
@@ -3382,7 +3387,7 @@ function ShareCodaCard() {
   );
 }
 
-function Dashboard({ coaches, educators, observations, courses, drafts, allDrafts = [], completedTasks, saveCompletedTasks, closedCourseNumbers, saveClosedCourseNumbers, goNewObs, goHistory, openCompletedTaskFn, onEditDraft, onSubmitDraft, onViewDraft, cetDrafts = [], onContinueCetDraft, session }) {
+function Dashboard({ coaches, educators, observations, courses, drafts, allDrafts = [], completedTasks, saveCompletedTasks, upcomingCourses = [], saveUpcomingCourses, closedCourseNumbers, saveClosedCourseNumbers, goNewObs, goHistory, openCompletedTaskFn, onEditDraft, onSubmitDraft, onViewDraft, cetDrafts = [], onContinueCetDraft, session }) {
   const [draftsExpanded, setDraftsExpanded] = useState(false);
   const [draftsSortMode, setDraftsSortMode] = useState("name");
   useEffect(() => {
@@ -3449,6 +3454,8 @@ function Dashboard({ coaches, educators, observations, courses, drafts, allDraft
       </div>
 
       <ShareCodaCard />
+
+      <UpcomingCoursesCard upcomingCourses={upcomingCourses} saveUpcomingCourses={saveUpcomingCourses} educators={educators} session={session} />
 
       {((drafts ? drafts.length : 0) + cetDrafts.length) > 0 && (
         <div className="bg-white rounded-xl border border-amber-200 overflow-hidden">
@@ -3568,6 +3575,95 @@ function Dashboard({ coaches, educators, observations, courses, drafts, allDraft
         goHistory={goHistory} openCompletedTaskFn={openCompletedTaskFn} session={session}
         observations={[...(observations || []), ...(drafts || [])]} onViewReport={onViewDraft} onEditDraft={onEditDraft}
       />
+    </div>
+  );
+}
+
+// Upcoming courses: a short, dated list on the front sheet. Everyone sees the courses they are
+// allowed to see; Full Admins, MF Admins and MF Coordinators add and remove them.
+function UpcomingCoursesCard({ upcomingCourses, saveUpcomingCourses, educators, session }) {
+  const [open, setOpen] = useState(true);
+  const [adding, setAdding] = useState(false);
+  const [f, setF] = useState({ courseNumber: "", courseTitle: COURSE_TITLE_OPTIONS[0], mf: "", startDate: "", endDate: "", venue: "", cet: "" });
+  const tier = session && session.kind === "admin" ? session.tier : "";
+  const canEdit = tier === "master" || tier === "lead" || tier === "coordinator";
+  const myMfs = tier === "master" ? MEMBER_FEDERATIONS.map(m => m.key) : ((session && session.memberFederations) || []);
+  const today = todayIso();
+  const list = (upcomingCourses || [])
+    .filter(u => (u.endDate || u.startDate || "") >= today)
+    .filter(u => sessionCanSeeRecord(session, u.courseNumber || "", u.mf || ""))
+    .sort((a, b) => (a.startDate || "").localeCompare(b.startDate || ""));
+  const mfLabel = (k) => (MEMBER_FEDERATIONS.find(m => m.key === k) || {}).label || k || "";
+  function add() {
+    if (!f.startDate || !f.mf) return;
+    const item = { id: newTrainId(), courseNumber: f.courseNumber.trim(), courseTitle: f.courseTitle, mf: f.mf, startDate: f.startDate, endDate: f.endDate && f.endDate >= f.startDate ? f.endDate : "", venue: f.venue.trim(), cet: f.cet };
+    saveUpcomingCourses([...(upcomingCourses || []), item]);
+    setF({ courseNumber: "", courseTitle: f.courseTitle, mf: f.mf, startDate: "", endDate: "", venue: "", cet: "" });
+    setAdding(false);
+  }
+  if (!canEdit && list.length === 0) return null;
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+      <button type="button" onClick={() => setOpen(v => !v)} className="w-full flex items-center gap-2 text-left px-5 py-3 hover:bg-slate-50 transition-colors">
+        <ChevronRight className={`w-4 h-4 text-slate-300 transition-transform shrink-0 ${open ? "rotate-90" : ""}`} />
+        <h3 className="font-semibold text-slate-800 text-sm flex-1">Upcoming Courses</h3>
+        <span className="text-xs text-slate-400">{list.length} {list.length === 1 ? "course" : "courses"}</span>
+      </button>
+      {open && (
+        <div className="border-t border-slate-100">
+          {list.length === 0 && <p className="px-5 py-4 text-sm text-slate-400">No upcoming courses added yet.</p>}
+          <div className="divide-y divide-slate-100">
+            {list.map(u => (
+              <div key={u.id} className="px-5 py-3 flex items-start gap-3">
+                <div className="shrink-0 w-14 text-center rounded-lg bg-slate-50 border border-slate-200 py-1">
+                  <p className="text-[10px] uppercase text-slate-400">{new Date(u.startDate + "T00:00:00").toLocaleDateString("en-GB", { month: "short" })}</p>
+                  <p className="text-lg font-bold text-slate-800 leading-tight">{new Date(u.startDate + "T00:00:00").getDate()}</p>
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-slate-800">{u.courseNumber ? `#${u.courseNumber} — ` : ""}{u.courseTitle}</p>
+                  <p className="text-xs text-slate-500">
+                    {mfLabel(u.mf)} · {fmtGbDate(u.startDate)}{u.endDate && u.endDate !== u.startDate ? ` to ${fmtGbDate(u.endDate)}` : ""}{u.venue ? ` · ${u.venue}` : ""}{u.cet ? ` · CET ${u.cet}` : ""}
+                  </p>
+                </div>
+                {canEdit && (tier === "master" || myMfs.includes(u.mf)) && (
+                  <button type="button" onClick={() => saveUpcomingCourses((upcomingCourses || []).filter(x => x.id !== u.id))} className="text-slate-400 hover:text-red-600 p-1 rounded-md hover:bg-red-50" title="Remove"><Trash2 className="w-3.5 h-3.5" /></button>
+                )}
+              </div>
+            ))}
+          </div>
+          {canEdit && (
+            <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/60">
+              {!adding ? (
+                <button type="button" onClick={() => { setAdding(true); if (!f.mf && myMfs.length === 1) setF(p => ({ ...p, mf: myMfs[0] })); }} className="flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-700"><Plus className="w-3.5 h-3.5" /> Add upcoming course</button>
+              ) : (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <select value={f.courseTitle} onChange={e => setF({ ...f, courseTitle: e.target.value })} className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
+                      {COURSE_TITLE_OPTIONS.map(t => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                    <select value={f.mf} onChange={e => setF({ ...f, mf: e.target.value })} className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
+                      <option value="">Member Federation</option>
+                      {MEMBER_FEDERATIONS.filter(m => myMfs.includes(m.key)).map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+                    </select>
+                    <input value={f.courseNumber} onChange={e => setF({ ...f, courseNumber: e.target.value })} placeholder="Course number (optional)" className="border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+                    <label className="text-[11px] text-slate-500">Starts<input type="date" value={f.startDate} onChange={e => setF({ ...f, startDate: e.target.value })} className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" /></label>
+                    <label className="text-[11px] text-slate-500">Ends (optional)<input type="date" value={f.endDate} onChange={e => setF({ ...f, endDate: e.target.value })} className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" /></label>
+                    <input value={f.venue} onChange={e => setF({ ...f, venue: e.target.value })} placeholder="Venue (optional)" className="border border-slate-300 rounded-lg px-3 py-2 text-sm self-end" />
+                  </div>
+                  <select value={f.cet} onChange={e => setF({ ...f, cet: e.target.value })} className="w-full sm:w-1/2 border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
+                    <option value="">Lead CET (optional)</option>
+                    {[...(educators || [])].sort((a, b) => (a.name || "").localeCompare(b.name || "")).map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
+                  </select>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={add} disabled={!f.startDate || !f.mf} className="text-xs font-semibold text-white bg-indigo-600 px-3 py-1.5 rounded-lg hover:bg-indigo-700 disabled:bg-slate-300">Add</button>
+                    <button type="button" onClick={() => setAdding(false)} className="text-xs text-slate-500 hover:text-slate-700">Cancel</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -5243,6 +5339,99 @@ function cetSignerState(session, cet) {
   return { tier, canSign, by: (session && session.name) || "" };
 }
 
+// ---------------------------------------------------------------------------
+// CET pay grade (Sporting Organisations Award 2020, Coach Grade 1 to 4).
+// Stored on the CET record as `pay`, and only ever sent to a Full Admin or an MF Admin:
+//   pay = { employmentType, yearsCoaching, highestLevel, supervises, hourlyRate, hoursPerWeek, confirmedGrade, note }
+// The suggested grade is guidance only; the confirmed grade is the admin's decision.
+// ---------------------------------------------------------------------------
+const PAY_EMPLOYMENT_TYPES = ["Permanent full-time", "Permanent part-time", "Casual", "Contractor"];
+const PAY_LEVELS = [
+  { key: "community", label: "Community / junior" },
+  { key: "state", label: "State / NPL" },
+  { key: "national", label: "National / elite" },
+];
+const cetPayCanSee = (session, cet) => {
+  const tier = session && session.kind === "admin" ? session.tier : "";
+  const mfs = (session && session.memberFederations) || [];
+  return tier === "master" || (tier === "lead" && (cet.memberFederations || []).some(k => mfs.includes(k)));
+};
+function payAccreditationRank(level) {
+  const t = String(level || "");
+  if (/\bpro\b/i.test(t)) return 4;
+  if (/\ba\s+(diploma|licen[cs]e)\b/i.test(t)) return 3;
+  if (/\bb\s+(diploma|licen[cs]e)\b/i.test(t)) return 2;
+  if (/\bc\s+(diploma|licen[cs]e)\b/i.test(t)) return 1;
+  return 0;
+}
+// Returns { grade: 1-4 | null, reasons: [...] }. Each grade has to meet the one below it.
+function cetSuggestedGrade(cet) {
+  const pay = cet.pay || {};
+  const rank = payAccreditationRank(cet.level);
+  const years = Number(pay.yearsCoaching);
+  const reasons = [];
+  if (/contractor/i.test(pay.employmentType || "")) return { grade: null, reasons: ["Contractor: an award applies to employees only"] };
+  if (!pay.employmentType) reasons.push("Employment type not set");
+  if (rank < 1) return { grade: null, reasons: [...reasons, cet.level ? `Accreditation "${cet.level}" is below C Diploma` : "No accreditation level recorded"] };
+  let grade = 1;
+  if (rank >= 2 && Number.isFinite(years) && years >= 2) grade = 2;
+  else reasons.push(rank < 2 ? "Grade 2 needs B Diploma or above" : (pay.yearsCoaching === undefined || pay.yearsCoaching === "" ? "Years coaching not set (Grade 2 needs 2+)" : "Grade 2 needs 2+ years coaching"));
+  if (grade === 2) {
+    if (rank >= 3 && pay.highestLevel === "national") grade = 3;
+    else reasons.push(rank < 3 ? "Grade 3 needs A Diploma or above" : "Grade 3 needs national / elite coaching experience");
+  }
+  if (grade === 3) {
+    if (rank >= 4 && pay.supervises) grade = 4;
+    else reasons.push(rank < 4 ? "Grade 4 needs the highest accreditation (Pro Diploma)" : "Grade 4 needs responsibility for selecting and developing coaches");
+  }
+  return { grade, reasons };
+}
+const PAY_CSV_COLUMNS = ["Name", "Member Federation", "Accreditation", "Employment type", "Years coaching", "Highest level coached", "Supervises coaches", "Hourly rate", "Hours per week", "Suggested grade", "Confirmed grade", "Note"];
+function payRowsForCsv(educators, session) {
+  return educators.filter(c => cetPayCanSee(session, c)).map(c => {
+    const p = c.pay || {};
+    const sg = cetSuggestedGrade(c).grade;
+    return {
+      "Name": c.name || "",
+      "Member Federation": (c.memberFederations || []).join("; "),
+      "Accreditation": c.level || "",
+      "Employment type": p.employmentType || "",
+      "Years coaching": p.yearsCoaching === undefined ? "" : p.yearsCoaching,
+      "Highest level coached": (PAY_LEVELS.find(l => l.key === p.highestLevel) || {}).label || "",
+      "Supervises coaches": p.supervises ? "Yes" : (p.employmentType || p.yearsCoaching !== undefined ? "No" : ""),
+      "Hourly rate": p.hourlyRate === undefined ? "" : p.hourlyRate,
+      "Hours per week": p.hoursPerWeek === undefined ? "" : p.hoursPerWeek,
+      "Suggested grade": sg ? `Grade ${sg}` : "",
+      "Confirmed grade": p.confirmedGrade ? `Grade ${p.confirmedGrade}` : "",
+      "Note": p.note || "",
+    };
+  });
+}
+function payFromCsvRow(row, existing) {
+  const get = (k) => String(row[k] == null ? "" : row[k]).trim();
+  const pay = { ...(existing || {}) };
+  const et = get("Employment type").toLowerCase();
+  if (et) {
+    const hit = PAY_EMPLOYMENT_TYPES.find(t => t.toLowerCase() === et) ||
+      (/contract/.test(et) ? "Contractor" : /casual/.test(et) ? "Casual" : /part/.test(et) ? "Permanent part-time" : /full|perm/.test(et) ? "Permanent full-time" : "");
+    if (hit) pay.employmentType = hit;
+  }
+  const yrs = get("Years coaching");
+  if (yrs !== "" && Number.isFinite(Number(yrs)) && Number(yrs) >= 0) pay.yearsCoaching = Number(yrs);
+  const lv = get("Highest level coached").toLowerCase();
+  if (lv) pay.highestLevel = /nation|elite|a-league|w-league|pro/.test(lv) ? "national" : /state|npl|regional/.test(lv) ? "state" : /communit|junior|club|mini/.test(lv) ? "community" : pay.highestLevel;
+  const sup = get("Supervises coaches").toLowerCase();
+  if (sup) pay.supervises = /^(y|yes|true|1)/.test(sup);
+  const rate = get("Hourly rate").replace(/[$,]/g, "");
+  if (rate !== "" && Number.isFinite(Number(rate)) && Number(rate) >= 0) pay.hourlyRate = Number(rate);
+  const hrs = get("Hours per week");
+  if (hrs !== "" && Number.isFinite(Number(hrs)) && Number(hrs) >= 0) pay.hoursPerWeek = Number(hrs);
+  const g = get("Confirmed grade").match(/[1-4]/);
+  if (get("Confirmed grade") !== "") pay.confirmedGrade = g ? Number(g[0]) : pay.confirmedGrade;
+  if (row["Note"] !== undefined && get("Note") !== "") pay.note = get("Note");
+  return pay;
+}
+
 function CetTrainingPanel({ cet, educators, saveEducators, session, completedTasks }) {
   const { canSign, by } = cetSignerState(session, cet);
   const [faLevel, setFaLevel] = useState("");
@@ -5573,6 +5762,10 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
   const [editingFirstAidExpiry, setEditingFirstAidExpiry] = useState("");
   const [editingInactive, setEditingInactive] = useState(false);
   const [editingLastCourse, setEditingLastCourse] = useState("");
+  const [editingPay, setEditingPay] = useState({});
+  const [payImport, setPayImport] = useState(null); // { matched: [{id,name,pay}], skipped: [{name,why}] }
+  const [payMsg, setPayMsg] = useState("");
+  const payAdmin = !!(session && session.kind === "admin" && (session.tier === "master" || session.tier === "lead"));
   const [selectedCetIds, setSelectedCetIds] = useState(() => new Set());
   const [bulkMfPicker, setBulkMfPicker] = useState("");
   const [bulkMfMsg, setBulkMfMsg] = useState("");
@@ -5588,6 +5781,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
     setEditingFirstAidExpiry(cet.firstAidExpiry || "");
     setEditingInactive(!!cet.inactive);
     setEditingLastCourse(cet.lastCourseDate || "");
+    setEditingPay(cet.pay ? { ...cet.pay } : {});
   }
 
   function handleEditDetailsLevelOptionChange(value) {
@@ -5597,8 +5791,66 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
 
   function saveEditDetails() {
     const finalLevel = editingDetailsLevelOption === "__other__" ? editingDetailsLevel.trim() : editingDetailsLevelOption;
-    saveEducators(educators.map(c => c.id === editingDetailsId ? { ...c, club: editingDetailsClub.trim(), level: finalLevel, presentLevel: editingPresentLevel, wwccNumber: editingWwccNumber.trim(), wwccExpiry: editingWwccExpiry, firstAidExpiry: editingFirstAidExpiry, inactive: editingInactive, lastCourseDate: editingLastCourse } : c));
+    saveEducators(educators.map(c => c.id === editingDetailsId ? { ...c, club: editingDetailsClub.trim(), level: finalLevel, presentLevel: editingPresentLevel, wwccNumber: editingWwccNumber.trim(), wwccExpiry: editingWwccExpiry, firstAidExpiry: editingFirstAidExpiry, inactive: editingInactive, lastCourseDate: editingLastCourse, ...(cetPayCanSee(session, c) ? { pay: cleanPay(editingPay) } : {}) } : c));
     setEditingDetailsId(null);
+  }
+
+  function cleanPay(p) {
+    const out = { ...p };
+    ["yearsCoaching", "hourlyRate", "hoursPerWeek"].forEach(k => {
+      if (out[k] === "" || out[k] === undefined || out[k] === null || !Number.isFinite(Number(out[k]))) delete out[k]; else out[k] = Number(out[k]);
+    });
+    if (!out.confirmedGrade) delete out.confirmedGrade; else out.confirmedGrade = Number(out.confirmedGrade);
+    Object.keys(out).forEach(k => { if (out[k] === "" || out[k] === undefined) delete out[k]; });
+    return out;
+  }
+
+  function exportPaySheet() {
+    const rows = payRowsForCsv(educators, session);
+    const csv = Papa.unparse(rows, { columns: PAY_CSV_COLUMNS });
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "cet-pay-sheet.csv";
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function handlePayFile(e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    setPayMsg(""); setPayImport(null);
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const result = Papa.parse(ev.target.result, { header: true, skipEmptyLines: true, dynamicTyping: false });
+        const mine = educators.filter(c => cetPayCanSee(session, c));
+        const byName = {};
+        mine.forEach(c => { const k = (c.name || "").trim().toLowerCase(); (byName[k] = byName[k] || []).push(c); });
+        const matched = [], skipped = [];
+        (result.data || []).forEach(row => {
+          const nm = String(row["Name"] || "").trim();
+          if (!nm) return;
+          const hits = byName[nm.toLowerCase()] || [];
+          if (hits.length === 0) skipped.push({ name: nm, why: "no CET with this name that you can manage" });
+          else if (hits.length > 1) skipped.push({ name: nm, why: "more than one CET has this name" });
+          else matched.push({ id: hits[0].id, name: hits[0].name, pay: payFromCsvRow(row, hits[0].pay) });
+        });
+        if (!matched.length && !skipped.length) setPayMsg("No rows found. Use the sheet from Export pay sheet and keep the Name column.");
+        else setPayImport({ matched, skipped });
+      } catch (err) { setPayMsg("Could not read this file."); }
+    };
+    reader.onerror = () => setPayMsg("Could not read this file.");
+    reader.readAsText(file);
+  }
+
+  function applyPayImport() {
+    if (!payImport) return;
+    const byId = new Map(payImport.matched.map(m => [m.id, m.pay]));
+    saveEducators(educators.map(c => byId.has(c.id) ? { ...c, pay: byId.get(c.id) } : c));
+    setPayMsg(`Updated pay details for ${payImport.matched.length} CET${payImport.matched.length === 1 ? "" : "s"}.`);
+    setPayImport(null);
   }
 
   function toggleCetSelected(id) {
@@ -5837,6 +6089,18 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <h2 className="text-xl font-bold text-slate-900">Coach Education Tutors (CETs)</h2>
           <div className="flex gap-2">
+            {payAdmin && (
+              <>
+                <button onClick={exportPaySheet} disabled={educators.length === 0} title="Spreadsheet of pay details to fill in and re-import"
+                  className="flex items-center gap-1.5 text-sm font-semibold text-slate-700 border border-slate-300 px-3 py-2 rounded-lg hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-white">
+                  <FileText className="w-4 h-4" /> Pay sheet
+                </button>
+                <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-700 border border-slate-300 px-3 py-2 rounded-lg hover:bg-slate-100 cursor-pointer">
+                  <Upload className="w-4 h-4" /> Import pay sheet
+                  <input type="file" accept=".csv" className="hidden" onChange={handlePayFile} />
+                </label>
+              </>
+            )}
             <button onClick={() => downloadCsv(educators, "cets.csv")} disabled={educators.length === 0}
               className="flex items-center gap-1.5 text-sm font-semibold text-slate-700 border border-slate-300 px-3 py-2 rounded-lg hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-white">
               <FileText className="w-4 h-4" /> Export CSV
@@ -5913,6 +6177,25 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {payMsg && !payImport && <div className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg px-3 py-2 flex justify-between gap-3"><span>{payMsg}</span><button onClick={() => setPayMsg("")}><X className="w-3.5 h-3.5" /></button></div>}
+      {payImport && (
+        <div className="bg-white rounded-xl border border-indigo-200 p-4 space-y-2">
+          <p className="text-sm font-semibold text-slate-800">Import pay sheet</p>
+          <p className="text-xs text-slate-600">{payImport.matched.length} CET{payImport.matched.length === 1 ? "" : "s"} will be updated by name. Only blank cells are left as they are; nobody is added or removed.</p>
+          {payImport.skipped.length > 0 && (
+            <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              <p className="font-semibold mb-0.5">{payImport.skipped.length} row{payImport.skipped.length === 1 ? "" : "s"} skipped</p>
+              {payImport.skipped.slice(0, 8).map((k, i) => <p key={i}>{k.name}: {k.why}</p>)}
+              {payImport.skipped.length > 8 && <p>and {payImport.skipped.length - 8} more</p>}
+            </div>
+          )}
+          <div className="flex gap-2">
+            <button onClick={applyPayImport} disabled={!payImport.matched.length} className="text-xs font-semibold text-white bg-indigo-600 px-3 py-1.5 rounded-lg hover:bg-indigo-700 disabled:bg-slate-300">Apply</button>
+            <button onClick={() => setPayImport(null)} className="text-xs text-slate-500 hover:text-slate-700">Cancel</button>
+          </div>
         </div>
       )}
 
@@ -6149,6 +6432,51 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                             </label>
                             <p className="text-[11px] text-slate-400">A CET with no course for 2 years shows as Not active automatically, with a warning for the 6 months before.</p>
                           </div>
+                          {cetPayCanSee(session, c) && (() => {
+                            const sg = cetSuggestedGrade({ ...c, pay: editingPay });
+                            const setP = (k, v) => setEditingPay(prev => ({ ...prev, [k]: v }));
+                            return (
+                              <div className="border-t border-slate-100 pt-2 space-y-2">
+                                <p className="text-xs font-medium text-slate-500">Pay grade <span className="font-normal text-slate-400">(Full Admin and MF Admin only, never shown to anyone else)</span></p>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                  <label className="text-[11px] text-slate-500">Employment type
+                                    <select value={editingPay.employmentType || ""} onChange={e => setP("employmentType", e.target.value)} className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white text-slate-800">
+                                      <option value="">Not set</option>
+                                      {PAY_EMPLOYMENT_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                                    </select>
+                                  </label>
+                                  <label className="text-[11px] text-slate-500">Years coaching at this level
+                                    <input type="number" min="0" step="0.5" value={editingPay.yearsCoaching === undefined ? "" : editingPay.yearsCoaching} onChange={e => setP("yearsCoaching", e.target.value)} className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
+                                  </label>
+                                  <label className="text-[11px] text-slate-500">Highest level coached
+                                    <select value={editingPay.highestLevel || ""} onChange={e => setP("highestLevel", e.target.value)} className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white text-slate-800">
+                                      <option value="">Not set</option>
+                                      {PAY_LEVELS.map(l => <option key={l.key} value={l.key}>{l.label}</option>)}
+                                    </select>
+                                  </label>
+                                  <label className="text-[11px] text-slate-500">Hourly rate ($)
+                                    <input type="number" min="0" step="0.01" value={editingPay.hourlyRate === undefined ? "" : editingPay.hourlyRate} onChange={e => setP("hourlyRate", e.target.value)} className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
+                                  </label>
+                                  <label className="text-[11px] text-slate-500">Hours per week
+                                    <input type="number" min="0" step="0.5" value={editingPay.hoursPerWeek === undefined ? "" : editingPay.hoursPerWeek} onChange={e => setP("hoursPerWeek", e.target.value)} className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
+                                  </label>
+                                  <label className="text-[11px] text-slate-500">Confirmed grade
+                                    <select value={editingPay.confirmedGrade || ""} onChange={e => setP("confirmedGrade", e.target.value)} className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white text-slate-800">
+                                      <option value="">Not confirmed</option>
+                                      {[1, 2, 3, 4].map(g => <option key={g} value={g}>Coach Grade {g}</option>)}
+                                    </select>
+                                  </label>
+                                </div>
+                                <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={!!editingPay.supervises} onChange={e => setP("supervises", e.target.checked)} /> Selects and develops other coaches or CETs</label>
+                                <input value={editingPay.note || ""} onChange={e => setP("note", e.target.value)} placeholder="Note (optional)" className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+                                <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-600">
+                                  <span className="font-semibold text-slate-800">Suggested: {sg.grade ? `Coach Grade ${sg.grade}` : "no grade yet"}</span>
+                                  {sg.reasons.length > 0 && <span className="text-slate-500"> · {sg.reasons.join("; ")}</span>}
+                                  <p className="text-[11px] text-slate-400 mt-1">Guidance from the Sporting Organisations Award 2020 only. You decide the confirmed grade; check borderline CETs with Fair Work or HR.</p>
+                                </div>
+                              </div>
+                            );
+                          })()}
                           <div className="flex gap-2">
                             <button onClick={saveEditDetails} className="text-xs font-semibold text-indigo-600 hover:text-indigo-700">Save</button>
                             <button onClick={() => setEditingDetailsId(null)} className="text-xs text-slate-500 hover:text-slate-700">Cancel</button>
