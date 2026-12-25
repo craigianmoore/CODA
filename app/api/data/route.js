@@ -13,7 +13,7 @@ const deny = (status, error) => NextResponse.json({ error }, { status, headers: 
 // cookie; table and key names are allow-listed.
 const TABLES = new Set(["coaches", "courses", "cets", "observations", "completed_tasks", "cet_assessments", "rapa_assessments", "rapa_incidents", "rapa_proposals"]);
 const ADMIN_ONLY_WRITE_TABLES = new Set(["cets"]);
-const KV_ADMIN_KEYS = new Set(["rapaHazardCatalogue", "closedCourseNumbers", "closedCourseBlocks", "newLabelCourses", "adminSession"]);
+const KV_ADMIN_KEYS = new Set(["rapaHazardCatalogue", "closedCourseNumbers", "closedCourseBlocks", "newLabelCourses", "upcomingCourses", "adminSession"]);
 const KV_READ_KEYS = new Set([...KV_ADMIN_KEYS]);
 const MAX_BYTES = 2_000_000;
 
@@ -54,11 +54,17 @@ export async function POST(request) {
     if (scope) await loadScopeContext(sb, scope, table);
     // Compliance details (WWCC number and expiry, First Aid expiry) are for admins and the
     // CET themselves. Another CET in the same federation never receives them.
+    // Pay details (`pay`: employment type, rate, hours, award grade) go further: only a Full
+    // Admin or an MF Admin ever receives them, and not even the CET themselves.
     const PRIVATE_CET_FIELDS = ["wwccNumber", "wwccExpiry", "firstAidExpiry"];
+    const canSeePay = s.kind === "admin" && (s.admin.role === "master" || s.admin.role === "lead");
     const redact = (r) => {
-      if (table !== "cets" || s.kind !== "cet" || String(r.id) === String(scope && scope.id)) return r;
+      if (table !== "cets") return r;
+      const hideCompliance = s.kind === "cet" && String(r.id) !== String(scope && scope.id);
+      if (canSeePay && !hideCompliance) return r;
       const data = { ...(r.data || {}) };
-      PRIVATE_CET_FIELDS.forEach((k) => { delete data[k]; });
+      if (!canSeePay) delete data.pay;
+      if (hideCompliance) PRIVATE_CET_FIELDS.forEach((k) => { delete data[k]; });
       return { ...r, data };
     };
     const visible = (rows) => (scope ? (rows || []).filter((r) => rowVisible(scope, table, { ...r.data, id: r.id })).map(redact) : rows || []);
@@ -117,6 +123,14 @@ export async function POST(request) {
           const cetMfs = ((cur && cur.data && cur.data.memberFederations) || (b.item && b.item.memberFederations)) || [];
           const ok = s.kind === "admin" && (s.admin.role === "master" || (s.admin.role === "lead" && cetMfs.some((k) => mfsOf.includes(k))));
           if (!ok) return refuse(403, "Only a Full Admin or the CET's MF Admin can change training sign-offs.", b.op);
+        }
+        // Pay details: only a Full Admin, or the MF Admin of the CET's own federation(s), may change
+        // them. Anyone else saves the CET with pay left exactly as it is (they never received it).
+        const mfsOfPay = (s.kind === "admin" && s.admin.memberFederations) || (s.kind === "admin" && s.admin.memberFederation ? [s.admin.memberFederation] : []);
+        const cetMfsPay = ((cur && cur.data && cur.data.memberFederations) || (b.item && b.item.memberFederations)) || [];
+        const payOk = s.kind === "admin" && (s.admin.role === "master" || (s.admin.role === "lead" && cetMfsPay.some((k) => mfsOfPay.includes(k))));
+        if (!payOk && b.item && typeof b.item === "object") {
+          if (cur && cur.data && cur.data.pay !== undefined) b.item.pay = cur.data.pay; else delete b.item.pay;
         }
       }
       if (b.op === "upsert") {
