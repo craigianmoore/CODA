@@ -56,7 +56,7 @@ export async function POST(request) {
     // CET themselves. Another CET in the same federation never receives them.
     // Pay details (`pay`: employment type, rate, hours, award grade) go further: only a Full
     // Admin or an MF Admin ever receives them, and not even the CET themselves.
-    const PRIVATE_CET_FIELDS = ["wwccNumber", "wwccExpiry", "firstAidExpiry"];
+    const PRIVATE_CET_FIELDS = ["wwccNumber", "wwccExpiry", "firstAidExpiry", "cprExpiry"];
     const canSeePay = s.kind === "admin" && (s.admin.role === "master" || s.admin.role === "lead");
     const redact = (r) => {
       if (table !== "cets") return r;

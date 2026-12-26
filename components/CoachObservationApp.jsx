@@ -5325,6 +5325,7 @@ function cetTrainingChecks(cet, levelKey) {
   const okDate = (st) => st === "ok" || st === "soon";
   const checks = [
     { key: "wwcc", label: "Working With Children Check current", ok: okDate(expiryStatus(cet.wwccExpiry)), detail: cet.wwccExpiry ? fmtGbDate(cet.wwccExpiry) : "not recorded" },
+    { key: "cpr", label: "CPR current", ok: okDate(expiryStatus(cet.cprExpiry)), detail: cet.cprExpiry ? fmtGbDate(cet.cprExpiry) : "not recorded" },
     { key: "firstaid", label: "First Aid current", ok: okDate(expiryStatus(cet.firstAidExpiry)), detail: cet.firstAidExpiry ? fmtGbDate(cet.firstAidExpiry) : "not recorded" },
   ];
   if (lv.strict) {
@@ -5746,6 +5747,45 @@ function CetActivityChip({ cet, observations }) {
   return null;
 }
 
+// NPPM 2026/27: a newly approved CET is on a 12-month probation and must deliver at least 2 courses. With no courses it
+// can be extended once, to a 24-month maximum. CET status is valid for 3 years. Courses are counted from CODA activity
+// (distinct dates) since the approval date.
+function cetProbation(cet, observations) {
+  const start = cet.cetApproved;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start || "")) return null;
+  const today = todayIso();
+  const end12 = addMonthsIso(start, 12), end24 = addMonthsIso(start, 24);
+  const n = new Set(cetActivityDates({ ...cet, lastCourseDate: "" }, observations).filter(i => i.coda && i.date >= start).map(i => i.date)).size;
+  if (n >= 2) return { status: "complete", n, end12, end24 };
+  if (today >= end24) return { status: "limit", n, end12, end24 };
+  if (today >= end12) return { status: "overdue", n, end12, end24 };
+  if (today >= addMonthsIso(end12, -3)) return { status: "due", n, end12, end24 };
+  return { status: "ok", n, end12, end24 };
+}
+function cetValidity(cet) {
+  const until = /^\d{4}-\d{2}-\d{2}$/.test(cet.cetValidUntil || "") ? cet.cetValidUntil : (/^\d{4}-\d{2}-\d{2}$/.test(cet.cetApproved || "") ? addMonthsIso(cet.cetApproved, 36) : "");
+  if (!until) return null;
+  const today = todayIso();
+  if (today >= until) return { status: "expired", until };
+  if (today >= addMonthsIso(until, -3)) return { status: "soon", until };
+  return { status: "ok", until };
+}
+function cetProbationText(pr) {
+  return pr.status === "limit" ? `Probation limit (24 months) reached with ${pr.n}/2 courses: reapply to be a CET`
+    : pr.status === "overdue" ? `Probation ended ${fmtGbDate(pr.end12)} with ${pr.n}/2 courses: Football Australia may extend to ${fmtGbDate(pr.end24)} (maximum)`
+    : `Probation ends ${fmtGbDate(pr.end12)}: ${pr.n}/2 courses so far`;
+}
+function CetStatusChips({ cet, observations }) {
+  const pr = cetProbation(cet, observations), v = cetValidity(cet);
+  return (
+    <>
+      {pr && pr.status !== "complete" && pr.status !== "ok" && <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${pr.status === "due" ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-700"}`} title={cetProbationText(pr)}>{cetProbationText(pr)}</span>}
+      {pr && pr.status === "ok" && <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-800" title="12-month probation: 2 courses needed">{cetProbationText(pr)}</span>}
+      {v && v.status !== "ok" && <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${v.status === "expired" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`} title="CET status is valid for 3 years and is extended by attending Football Australia and MF further education">{v.status === "expired" ? `CET status expired ${fmtGbDate(v.until)}` : `CET status valid to ${fmtGbDate(v.until)}`}</span>}
+    </>
+  );
+}
+
 function CetTab({ educators, saveEducators, observations, adminSettings, adminLockouts, recordAdminAttempt, goHistoryForCet, session, completedTasks }) {
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
@@ -5853,6 +5893,9 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
   const [editingWwccNumber, setEditingWwccNumber] = useState("");
   const [editingWwccExpiry, setEditingWwccExpiry] = useState("");
   const [editingFirstAidExpiry, setEditingFirstAidExpiry] = useState("");
+  const [editingCprExpiry, setEditingCprExpiry] = useState("");
+  const [editingCetApproved, setEditingCetApproved] = useState("");
+  const [editingCetValidUntil, setEditingCetValidUntil] = useState("");
   const [editingInactive, setEditingInactive] = useState(false);
   const [editingLastCourse, setEditingLastCourse] = useState("");
   const [editingPay, setEditingPay] = useState({});
@@ -5874,6 +5917,9 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
     setEditingWwccNumber(cet.wwccNumber || "");
     setEditingWwccExpiry(cet.wwccExpiry || "");
     setEditingFirstAidExpiry(cet.firstAidExpiry || "");
+    setEditingCprExpiry(cet.cprExpiry || "");
+    setEditingCetApproved(cet.cetApproved || "");
+    setEditingCetValidUntil(cet.cetValidUntil || "");
     setEditingInactive(!!cet.inactive);
     setEditingLastCourse(cet.lastCourseDate || "");
     setEditingPay(cet.pay ? { ...cet.pay } : {});
@@ -5886,7 +5932,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
 
   function saveEditDetails() {
     const finalLevel = editingDetailsLevelOption === "__other__" ? editingDetailsLevel.trim() : editingDetailsLevelOption;
-    saveEducators(educators.map(c => c.id === editingDetailsId ? { ...c, club: editingDetailsClub.trim(), level: finalLevel, gkLevel: editingGkLevel, fifaCed: editingFifaCed, presentLevel: editingPresentLevel, wwccNumber: editingWwccNumber.trim(), wwccExpiry: editingWwccExpiry, firstAidExpiry: editingFirstAidExpiry, inactive: editingInactive, lastCourseDate: editingLastCourse, ...(cetPayCanSee(session, c) ? { pay: cleanPay(editingPay) } : {}) } : c));
+    saveEducators(educators.map(c => c.id === editingDetailsId ? { ...c, club: editingDetailsClub.trim(), level: finalLevel, gkLevel: editingGkLevel, fifaCed: editingFifaCed, presentLevel: editingPresentLevel, wwccNumber: editingWwccNumber.trim(), wwccExpiry: editingWwccExpiry, firstAidExpiry: editingFirstAidExpiry, cprExpiry: editingCprExpiry, cetApproved: editingCetApproved, cetValidUntil: editingCetValidUntil, inactive: editingInactive, lastCourseDate: editingLastCourse, ...(cetPayCanSee(session, c) ? { pay: cleanPay(editingPay) } : {}) } : c));
     setEditingDetailsId(null);
   }
 
@@ -6080,7 +6126,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
       const mergedLevel = (canonical.level || "").trim() || sorted.slice(1).map(d => (d.level || "").trim()).find(Boolean) || "";
       const mergedMfs = [...new Set([...(canonical.memberFederations || []), ...sorted.slice(1).flatMap(d => d.memberFederations || [])])];
       const firstOf = (k) => (canonical[k] || "") || sorted.slice(1).map(d => d[k] || "").find(Boolean) || "";
-      const updatedCanonical = { ...canonical, club: mergedClub, level: mergedLevel, memberFederations: mergedMfs, wwccNumber: firstOf("wwccNumber"), wwccExpiry: firstOf("wwccExpiry"), firstAidExpiry: firstOf("firstAidExpiry") };
+      const updatedCanonical = { ...canonical, club: mergedClub, level: mergedLevel, memberFederations: mergedMfs, wwccNumber: firstOf("wwccNumber"), wwccExpiry: firstOf("wwccExpiry"), firstAidExpiry: firstOf("firstAidExpiry"), cprExpiry: firstOf("cprExpiry") };
       const nextEducators = educators.filter(c => !duplicateIds.has(c.id)).map(c => c.id === canonical.id ? updatedCanonical : c);
       await saveEducators(nextEducators);
       setMergeResultMsg(`Merged ${group.length} profiles for "${canonical.name}" into one.`);
@@ -6462,14 +6508,16 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                               )}
                               {cetEffectivePresentLevel(c) && (() => {
                                 const okD = (iso) => ["ok", "soon"].includes(expiryStatus(iso));
-                                const miss = [!okD(c.wwccExpiry) && "WWCC", !okD(c.firstAidExpiry) && "First Aid"].filter(Boolean);
+                                const miss = [!okD(c.wwccExpiry) && "WWCC", !okD(c.firstAidExpiry) && "First Aid", !okD(c.cprExpiry) && "CPR"].filter(Boolean);
                                 const lvl = (CET_PRESENT_LEVELS.find(l => l.key === cetEffectivePresentLevel(c)) || {}).label;
                                 return miss.length === 0
-                                  ? <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700" title="WWCC and First Aid are current">Cleared to present up to {lvl}</span>
-                                  : <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-red-100 text-red-700" title="A CET can only present once WWCC and First Aid are current">Not cleared: {miss.join(" and ")} {miss.length === 1 ? "is" : "are"} missing or expired</span>;
+                                  ? <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700" title="WWCC, First Aid and CPR are current">Cleared to present up to {lvl}</span>
+                                  : <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-red-100 text-red-700" title="A CET can only present once WWCC, First Aid and CPR are current">Not cleared: {miss.join(" and ")} {miss.length === 1 ? "is" : "are"} missing or expired</span>;
                               })()}
                               <ExpiryChip label="WWCC" iso={c.wwccExpiry} />
                               <ExpiryChip label="First Aid" iso={c.firstAidExpiry} />
+                              <ExpiryChip label="CPR" iso={c.cprExpiry} />
+                              <CetStatusChips cet={c} observations={observations} />
                               <CetActivityChip cet={c} observations={observations} />
                               {c.wwccNumber && <span className="text-[10px] text-slate-500 px-1 py-0.5">WWCC no. {c.wwccNumber}</span>}
                             </div>
@@ -6541,6 +6589,18 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                               </label>
                               <label className="text-[11px] text-slate-500">First Aid expiry
                                 <input type="date" value={editingFirstAidExpiry} onChange={e => setEditingFirstAidExpiry(e.target.value)}
+                                  className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
+                              </label>
+                              <label className="text-[11px] text-slate-500">CPR expiry
+                                <input type="date" value={editingCprExpiry} onChange={e => setEditingCprExpiry(e.target.value)}
+                                  className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
+                              </label>
+                              <label className="text-[11px] text-slate-500">Approved as a CET on
+                                <input type="date" value={editingCetApproved} onChange={e => setEditingCetApproved(e.target.value)}
+                                  className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
+                              </label>
+                              <label className="text-[11px] text-slate-500">CET valid until (blank = 3 years from approval)
+                                <input type="date" value={editingCetValidUntil} onChange={e => setEditingCetValidUntil(e.target.value)}
                                   className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
                               </label>
                             </div>
@@ -15689,9 +15749,15 @@ function ComplianceReminders({ educators, observations }) {
   const all = [];
   const activity = (educators || []).map(c => ({ c, a: cetActivityStatus(c, observations) })).filter(x => x.a.status === "warning" || (x.a.status === "inactive" && !x.a.manual));
   (educators || []).forEach(c => {
-    [["WWCC", c.wwccExpiry], ["First Aid", c.firstAidExpiry]].forEach(([what, iso]) => {
+    [["WWCC", c.wwccExpiry], ["First Aid", c.firstAidExpiry], ["CPR", c.cprExpiry]].forEach(([what, iso]) => {
       all.push({ id: c.id + what, name: c.name, what, iso: iso || "", st: expiryStatus(iso) });
     });
+  });
+  const cetStatus = [];
+  (educators || []).forEach(c => {
+    const pr = cetProbation(c, observations), v = cetValidity(c);
+    if (pr && ["due", "overdue", "limit"].includes(pr.status)) cetStatus.push({ id: c.id + "p", text: `${c.name} · ${cetProbationText(pr)}`, red: pr.status !== "due" });
+    if (v && v.status !== "ok") cetStatus.push({ id: c.id + "v", text: `${c.name} · CET status ${v.status === "expired" ? "expired" : "valid to"} ${fmtGbDate(v.until)}`, red: v.status === "expired" });
   });
   const due = all.filter(i => i.st === "expired" || i.st === "soon").sort((a, b) => a.iso.localeCompare(b.iso));
   const rest = [...all].sort((a, b) => a.name.localeCompare(b.name) || a.what.localeCompare(b.what));
@@ -15705,6 +15771,14 @@ function ComplianceReminders({ educators, observations }) {
             {due.map(i => (
               <span key={i.id} className={`text-xs font-medium px-2.5 py-1 rounded-full ${EXPIRY_STYLE[i.st]}`}>{i.name} · {i.what} {statusText(i)}</span>
             ))}
+          </div>
+        </div>
+      )}
+      {cetStatus.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2" role="alert">
+          <p className="text-sm font-semibold text-amber-900">CET probation and status: {cetStatus.length} to action</p>
+          <div className="flex flex-wrap gap-1.5 mt-1.5">
+            {cetStatus.map(i => <span key={i.id} className={`text-xs font-medium px-2.5 py-1 rounded-full ${i.red ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>{i.text}</span>)}
           </div>
         </div>
       )}
