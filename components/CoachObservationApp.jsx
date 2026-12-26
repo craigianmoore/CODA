@@ -10694,6 +10694,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
         const faHeader = headers.find(h => h.trim().toLowerCase() === "fa number")
           || headers.find(h => /fa\s*(number|no\.?|#|reg(istration)?|id)/i.test(h))
           || headers.find(h => /^fa$/i.test(h.trim()))
+          || headers.find(h => /^external\s*system\s*id$/i.test(h.trim()))
           || headers.find(h => /^username$/i.test(h.trim())) || "";
         setCourseworkFirstNameHeader(firstNameHeader);
         setCourseworkLastNameHeader(lastNameHeader);
@@ -10727,11 +10728,10 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
     }
     const excluded = new Set([courseworkNameHeader, courseworkFirstNameHeader, courseworkLastNameHeader, courseworkClubHeader, courseworkFaHeader, courseworkCetHeader, courseworkOnlineModulesHeader, ...courseworkTopicHeaders].filter(Boolean));
     const attendanceHeaders = courseworkHeaders.filter(h => !excluded.has(h) && isDateColumnHeader(h, courseworkDiplomaType));
-    if (!attendanceHeaders.length) {
-      setCourseworkError('No date-format attendance columns found — expected headers like "12/07/2026 (3)" with a bracketed session number.');
-      setCourseworkPreview(null);
-      return;
-    }
+    // No attendance columns is fine for a roster taken before the course starts (for example the
+    // participants export from the FA Learning Centre): everyone imports at 0% and attendance is
+    // filled in as the course runs.
+    const rosterOnly = attendanceHeaders.length === 0;
     const nameMapped = courseworkNameHeader === "__firstlast__" ? !!(courseworkFirstNameHeader && courseworkLastNameHeader) : !!courseworkNameHeader;
     if (courseworkSheetDriven && !nameMapped) {
       setCourseworkError("Course specific needs a Name column (or First + Last Name) matched above. Everything else is optional and comes from whatever columns your sheet has.");
@@ -10772,9 +10772,10 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
       return;
     }
     setCourseworkError(
-      skippedBlankName > 0
-        ? `Note: ${skippedBlankName} of ${courseworkRawRows.length} rows had a blank value in the selected name column and were skipped — check those rows in the source file if that count looks wrong.`
-        : ""
+      [
+        rosterOnly ? "Note: this file has no attendance-date columns, so it will import as a roster with attendance at 0%. Update attendance as the course runs." : "",
+        skippedBlankName > 0 ? `${skippedBlankName} of ${courseworkRawRows.length} rows had a blank value in the selected name column and were skipped — check those rows in the source file if that count looks wrong.` : "",
+      ].filter(Boolean).join(" ")
     );
     setCourseworkPreview(preview);
     setCourseworkDetectedAttendanceHeaders(attendanceHeaders);
@@ -11691,7 +11692,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                   <p className="text-xs text-slate-500">
                     {detected.length > 0
                       ? `Detected ${detected.length} attendance day column${detected.length === 1 ? "" : "s"} automatically from the date + session-number headers.`
-                      : 'No date-format attendance columns detected yet — expected headers like "12/07/2026 (3)".'}
+                      : 'No date-format attendance columns detected. That is fine for a roster taken before the course starts: it will import at 0% attendance. For a course already running, expect headers like "12/07/2026 (3)".'}
                   </p>
                 );
               })()}
@@ -11733,6 +11734,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                 className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:bg-slate-300">
                 Generate Preview
               </button>
+              {courseworkError && !courseworkPreview && <p className="text-sm text-red-700 flex items-start gap-1.5" role="alert"><AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /> {courseworkError}</p>}
             </div>
           )}
           {courseworkPreview && (
@@ -11742,7 +11744,7 @@ function CompletedTasksTab({ coaches, courses, saveCoaches, completedTasks, save
                 {" · "}{courseworkPreview.filter(p => p.matchedCoach).length} already on your roster
                 {" · "}{courseworkPreview.filter(p => !p.matchedCoach).length} will be added as new coaches
               </p>
-              <p className="text-xs text-slate-500">Attendance columns used: {courseworkDetectedAttendanceHeaders.join(", ")}</p>
+              <p className="text-xs text-slate-500">Attendance columns used: {courseworkDetectedAttendanceHeaders.length ? courseworkDetectedAttendanceHeaders.join(", ") : "none (roster only, attendance starts at 0%)"}</p>
               {courseworkSheetDriven && (() => {
                 const legacy = courseworkPreview.filter(p => {
                   const c = p.matchedCoach;
