@@ -2452,6 +2452,7 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
     return m;
   }, [observations, cetAssessments]));
   setAssessmentObs(useMemo(() => assessmentObsFromObservations(observations), [observations]));
+  setCetAssessmentDates(useMemo(() => cetAssessments, [cetAssessments]));
   const [rapaAssessments, setRapaAssessments] = useState([]);
   const [rapaIncidents, setRapaIncidents] = useState([]);
   const [rapaProposals, setRapaProposals] = useState([]);
@@ -5672,13 +5673,30 @@ function CetTraineesPanel({ group, educators, saveEducators, session }) {
 // CET activity. "Not active" is either ticked by an admin, or automatic when a CET has had no
 // course for 24 months. From 18 months (6 months before) they get a warning. The latest of:
 // observations they have recorded, courses they attended in training, and a date an admin enters.
-function cetLastCourse(cet, observations) {
+// CET Observation (assessment) dates by CET name, fed from the app so activity picks them up everywhere.
+let CET_ASSESSMENT_DATES = {};
+function setCetAssessmentDates(list) {
+  const m = {};
+  (list || []).forEach(a => {
+    const k = String(a.cetName || "").trim().toLowerCase();
+    if (k && a.status !== "draft" && /^\d{4}-\d{2}-\d{2}/.test(a.date || "")) (m[k] = m[k] || []).push(a.date.slice(0, 10));
+  });
+  CET_ASSESSMENT_DATES = m;
+}
+// Every dated piece of CODA activity for this CET, plus the manual date, each with where it came from.
+function cetActivityDates(cet, observations) {
   const key = String(cet.name || "").trim().toLowerCase();
-  const dates = [];
-  (observations || []).forEach(o => { if (key && String(o.coachEducatorName || "").trim().toLowerCase() === key && /^\d{4}-\d{2}-\d{2}/.test(o.date || "")) dates.push(o.date.slice(0, 10)); });
-  ((cet.training && cet.training.observed) || []).forEach(o => { if (o.attended !== false) [o.dateTo, o.dateFrom].forEach(d => { if (/^\d{4}-\d{2}-\d{2}$/.test(d || "")) dates.push(d); }); });
-  if (/^\d{4}-\d{2}-\d{2}$/.test(cet.lastCourseDate || "")) dates.push(cet.lastCourseDate);
-  return dates.sort().pop() || "";
+  const items = [];
+  (observations || []).forEach(o => { if (key && String(o.coachEducatorName || "").trim().toLowerCase() === key && o.status !== "draft" && /^\d{4}-\d{2}-\d{2}/.test(o.date || "")) items.push({ date: o.date.slice(0, 10), source: "coach observation" + (o.formalCourseName ? ` (${o.formalCourseName})` : ""), coda: true }); });
+  ((cet.training && cet.training.observed) || []).forEach(o => { if (o.attended !== false) { const d = [o.dateTo, o.dateFrom].find(x => /^\d{4}-\d{2}-\d{2}$/.test(x || "")); if (d) items.push({ date: d, source: `course ${o.courseNumber || o.courseTitle || ""}`.trim(), coda: true }); } });
+  (CET_ASSESSMENT_DATES[key] || []).forEach(d => items.push({ date: d, source: "CET observation", coda: true }));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cet.lastCourseDate || "")) items.push({ date: cet.lastCourseDate, source: "entered manually", coda: false });
+  return items.sort((a, b) => a.date.localeCompare(b.date));
+}
+// The date that counts: the latest of CODA activity and the manual date.
+function cetLastCourse(cet, observations) {
+  const all = cetActivityDates(cet, observations);
+  return all.length ? all[all.length - 1].date : "";
 }
 const addMonthsIso = (iso, n) => { const d = new Date(iso + "T00:00:00"); d.setMonth(d.getMonth() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 // status: "inactive" (ticked or 24 months), "warning" (inside the last 6 months), "ok", "unknown" (no course on record).
@@ -6483,8 +6501,22 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                             </div>
                             <p className="text-xs font-medium text-slate-500 pt-1">Activity</p>
                             <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={editingInactive} onChange={e => setEditingInactive(e.target.checked)} /> Not active</label>
-                            <label className="text-[11px] text-slate-500 block">Last course date (optional, resets the 2 year clock)
-                              <input type="date" value={editingLastCourse} onChange={e => setEditingLastCourse(e.target.value)} className="mt-0.5 w-full sm:w-56 border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
+                            {(() => {
+                              const items = cetActivityDates({ ...c, lastCourseDate: "" }, observations).filter(i => i.coda);
+                              const codaLast = items[items.length - 1];
+                              const counts = cetLastCourse({ ...c, lastCourseDate: editingLastCourse }, observations);
+                              return (
+                                <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-600 space-y-0.5">
+                                  <p><span className="font-semibold text-slate-800">From CODA activity:</span> {codaLast ? `${fmtGbDate(codaLast.date)} (${codaLast.source})` : "nothing recorded yet"}</p>
+                                  <p><span className="font-semibold text-slate-800">Counts as last course:</span> {counts ? fmtGbDate(counts) : "none"}{editingLastCourse && (!codaLast || editingLastCourse > codaLast.date) ? " (your manual date)" : codaLast ? " (CODA activity)" : ""}</p>
+                                </div>
+                              );
+                            })()}
+                            <label className="text-[11px] text-slate-500 block">Manual last course date (optional: for a course outside CODA. It counts if it is later than the CODA date)
+                              <div className="flex items-center gap-2">
+                                <input type="date" value={editingLastCourse} onChange={e => setEditingLastCourse(e.target.value)} className="mt-0.5 w-full sm:w-56 border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
+                                {editingLastCourse && <button type="button" onClick={() => setEditingLastCourse("")} className="text-xs text-slate-500 hover:text-slate-700 whitespace-nowrap">Use CODA only</button>}
+                              </div>
                             </label>
                             <p className="text-[11px] text-slate-400">A CET with no course for 2 years shows as Not active automatically, with a warning for the 6 months before.</p>
                           </div>
