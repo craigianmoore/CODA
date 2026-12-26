@@ -5346,7 +5346,7 @@ function cetSignerState(session, cet) {
 // ---------------------------------------------------------------------------
 // CET pay grade (Sporting Organisations Award 2020, Coach Grade 1 to 4).
 // Stored on the CET record as `pay`, and only ever sent to a Full Admin or an MF Admin:
-//   pay = { employmentType, yearsCoaching, highestLevel, supervises, hourlyRate, hoursPerWeek, confirmedGrade, note }
+//   pay = { employmentType, yearsCoaching, highestLevel, supervises, hourlyRate, courseRate (per 8-hour day), hoursPerWeek, confirmedGrade, note }
 // The suggested grade is guidance only; the confirmed grade is the admin's decision.
 // ---------------------------------------------------------------------------
 const PAY_EMPLOYMENT_TYPES = ["Permanent full-time", "Permanent part-time", "Casual", "Contractor"];
@@ -5390,11 +5390,43 @@ function cetSuggestedGrade(cet) {
   }
   return { grade, reasons };
 }
-const PAY_CSV_COLUMNS = ["Name", "Member Federation", "Accreditation", "GK accreditation", "Employment type", "Years coaching", "Highest level coached", "Supervises coaches", "Hourly rate", "Hours per week", "Suggested grade", "Confirmed grade", "Note"];
+// Course day = 8 hours. Hourly and course (per day) rates are kept in step: enter either, the other is worked out.
+const COURSE_DAY_HOURS = 8;
+const round2 = (n) => Math.round(n * 100) / 100;
+// Sporting Organisations Award 2020 (MA000082) Coach Grade minimum hourly rates, Fair Work pay guide in force from
+// 1 July 2026. Casual rates include the 25% loading. These change every 1 July: update this table then.
+const AWARD_COACH_RATES = {
+  asAt: "1 July 2026",
+  permanent: { 1: 33.44, 2: 37.52, 3: 45.09, 4: 51.13 },
+  casual: { 1: 41.80, 2: 46.90, 3: 56.36, 4: 63.91 },
+};
+// Compares the CET's hourly rate with the award minimum for their grade.
+//   ok        rate meets or beats the award (green)
+//   employee  under the award and they are an employee (red)
+//   other     under the award but a contractor / employment type not set: the award doesn't bind, so a warning only (orange)
+// Grade used: the confirmed grade, else the suggested grade, else the grade their accreditation would suggest if they were an employee.
+function cetAwardCheck(cet, pay) {
+  const rate = Number(pay && pay.hourlyRate);
+  if (!pay || pay.hourlyRate === "" || pay.hourlyRate === undefined || !Number.isFinite(rate) || rate <= 0) return null;
+  const et = pay.employmentType || "";
+  const isEmployee = !!et && !/contractor/i.test(et);
+  let grade = Number(pay.confirmedGrade) || cetSuggestedGrade({ ...cet, pay }).grade;
+  let source = Number(pay.confirmedGrade) ? "confirmed" : "suggested";
+  if (!grade) {
+    grade = cetSuggestedGrade({ ...cet, pay: { ...pay, employmentType: "Permanent full-time" } }).grade;
+    source = "indicative";
+  }
+  if (!grade) return { status: "nograde" };
+  const award = (et === "Casual" ? AWARD_COACH_RATES.casual : AWARD_COACH_RATES.permanent)[grade];
+  const ok = rate + 0.005 >= award;
+  return { status: ok ? "ok" : isEmployee ? "employee" : "other", grade, source, award, rate, diff: round2(rate - award), casual: et === "Casual", isEmployee, et };
+}
+const PAY_CSV_COLUMNS = ["Name", "Member Federation", "Accreditation", "GK accreditation", "Employment type", "Years coaching", "Highest level coached", "Supervises coaches", "Hourly rate", "Course rate (per day)", "Award hourly minimum", "Award check", "Hours per week", "Suggested grade", "Confirmed grade", "Note"];
 function payRowsForCsv(educators, session) {
   return educators.filter(c => cetPayCanSee(session, c)).map(c => {
     const p = c.pay || {};
     const sg = cetSuggestedGrade(c).grade;
+    const ac = cetAwardCheck(c, p);
     return {
       "Name": c.name || "",
       "Member Federation": (c.memberFederations || []).join("; "),
@@ -5405,6 +5437,9 @@ function payRowsForCsv(educators, session) {
       "Highest level coached": (PAY_LEVELS.find(l => l.key === p.highestLevel) || {}).label || "",
       "Supervises coaches": p.supervises ? "Yes" : (p.employmentType || p.yearsCoaching !== undefined ? "No" : ""),
       "Hourly rate": p.hourlyRate === undefined ? "" : p.hourlyRate,
+      "Course rate (per day)": p.courseRate === undefined ? (p.hourlyRate === undefined ? "" : round2(p.hourlyRate * COURSE_DAY_HOURS)) : p.courseRate,
+      "Award hourly minimum": ac && ac.award ? ac.award : "",
+      "Award check": !ac ? "" : ac.status === "ok" ? "Meets award" : ac.status === "nograde" ? "No grade yet" : ac.status === "employee" ? "BELOW AWARD (employee)" : "Below award rate (not an employee)",
       "Hours per week": p.hoursPerWeek === undefined ? "" : p.hoursPerWeek,
       "Suggested grade": sg ? `Grade ${sg}` : "",
       "Confirmed grade": p.confirmedGrade ? `Grade ${p.confirmedGrade}` : "",
@@ -5428,7 +5463,9 @@ function payFromCsvRow(row, existing) {
   const sup = get("Supervises coaches").toLowerCase();
   if (sup) pay.supervises = /^(y|yes|true|1)/.test(sup);
   const rate = get("Hourly rate").replace(/[$,]/g, "");
-  if (rate !== "" && Number.isFinite(Number(rate)) && Number(rate) >= 0) pay.hourlyRate = Number(rate);
+  const dayRate = get("Course rate (per day)").replace(/[$,]/g, "");
+  if (rate !== "" && Number.isFinite(Number(rate)) && Number(rate) >= 0) { pay.hourlyRate = Number(rate); pay.courseRate = round2(Number(rate) * COURSE_DAY_HOURS); }
+  else if (dayRate !== "" && Number.isFinite(Number(dayRate)) && Number(dayRate) >= 0) { pay.courseRate = Number(dayRate); pay.hourlyRate = round2(Number(dayRate) / COURSE_DAY_HOURS); }
   const hrs = get("Hours per week");
   if (hrs !== "" && Number.isFinite(Number(hrs)) && Number(hrs) >= 0) pay.hoursPerWeek = Number(hrs);
   const g = get("Confirmed grade").match(/[1-4]/);
@@ -5805,9 +5842,11 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
 
   function cleanPay(p) {
     const out = { ...p };
-    ["yearsCoaching", "hourlyRate", "hoursPerWeek"].forEach(k => {
+    ["yearsCoaching", "hourlyRate", "courseRate", "hoursPerWeek"].forEach(k => {
       if (out[k] === "" || out[k] === undefined || out[k] === null || !Number.isFinite(Number(out[k]))) delete out[k]; else out[k] = Number(out[k]);
     });
+    if (out.hourlyRate !== undefined) out.courseRate = round2(out.hourlyRate * COURSE_DAY_HOURS);
+    else if (out.courseRate !== undefined) out.hourlyRate = round2(out.courseRate / COURSE_DAY_HOURS);
     if (!out.confirmedGrade) delete out.confirmedGrade; else out.confirmedGrade = Number(out.confirmedGrade);
     Object.keys(out).forEach(k => { if (out[k] === "" || out[k] === undefined) delete out[k]; });
     return out;
@@ -6472,7 +6511,14 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                                     </select>
                                   </label>
                                   <label className="text-[11px] text-slate-500">Hourly rate ($)
-                                    <input type="number" min="0" step="0.01" value={editingPay.hourlyRate === undefined ? "" : editingPay.hourlyRate} onChange={e => setP("hourlyRate", e.target.value)} className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
+                                    <input type="number" min="0" step="0.01" value={editingPay.hourlyRate === undefined ? "" : editingPay.hourlyRate}
+                                      onChange={e => { const v = e.target.value; setEditingPay(prev => ({ ...prev, hourlyRate: v, courseRate: v !== "" && Number.isFinite(Number(v)) ? String(round2(Number(v) * COURSE_DAY_HOURS)) : "" })); }}
+                                      className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
+                                  </label>
+                                  <label className="text-[11px] text-slate-500">Course rate per day ($, {COURSE_DAY_HOURS} hrs)
+                                    <input type="number" min="0" step="0.01" value={editingPay.courseRate === undefined ? "" : editingPay.courseRate}
+                                      onChange={e => { const v = e.target.value; setEditingPay(prev => ({ ...prev, courseRate: v, hourlyRate: v !== "" && Number.isFinite(Number(v)) ? String(round2(Number(v) / COURSE_DAY_HOURS)) : "" })); }}
+                                      className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
                                   </label>
                                   <label className="text-[11px] text-slate-500">Hours per week
                                     <input type="number" min="0" step="0.5" value={editingPay.hoursPerWeek === undefined ? "" : editingPay.hoursPerWeek} onChange={e => setP("hoursPerWeek", e.target.value)} className="mt-0.5 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800" />
@@ -6486,6 +6532,24 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                                 </div>
                                 <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={!!editingPay.supervises} onChange={e => setP("supervises", e.target.checked)} /> Selects and develops other coaches or CETs</label>
                                 <input value={editingPay.note || ""} onChange={e => setP("note", e.target.value)} placeholder="Note (optional)" className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+                                {(() => {
+                                  const ac = cetAwardCheck(c, editingPay);
+                                  if (!ac) return <p className="text-[11px] text-slate-400">Enter an hourly or course rate to check it against the award.</p>;
+                                  if (ac.status === "nograde") return <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">Can't check against the award yet: set an accreditation (C Diploma or above) or a confirmed grade.</div>;
+                                  const tone = ac.status === "ok" ? "bg-emerald-50 border-emerald-300 text-emerald-800" : ac.status === "employee" ? "bg-red-50 border-red-300 text-red-800" : "bg-amber-50 border-amber-300 text-amber-800";
+                                  const gradeTxt = `Coach Grade ${ac.grade}${ac.source === "indicative" ? " (indicative, from accreditation)" : ac.source === "suggested" ? " (suggested)" : ""}`;
+                                  const awardTxt = `$${ac.award.toFixed(2)}/hr${ac.casual ? " casual, loading included" : ""} (${(ac.award * COURSE_DAY_HOURS).toFixed(2)} per ${COURSE_DAY_HOURS}-hr day)`;
+                                  return (
+                                    <div className={`rounded-lg border px-3 py-2 text-xs ${tone}`}>
+                                      <p className="font-semibold">
+                                        {ac.status === "ok" ? `Meets the award: $${ac.rate.toFixed(2)}/hr is ${ac.diff > 0 ? `$${ac.diff.toFixed(2)} above` : "at"} the minimum`
+                                          : ac.status === "employee" ? `Below the award by $${Math.abs(ac.diff).toFixed(2)}/hr: an employee must be paid at least the minimum`
+                                          : `Below the award by $${Math.abs(ac.diff).toFixed(2)}/hr${ac.et ? " (contractor, so the award doesn't bind)" : " (employment type not set)"}`}
+                                      </p>
+                                      <p className="text-[11px] mt-0.5">{gradeTxt}: award minimum {awardTxt}, rates from {AWARD_COACH_RATES.asAt}.{ac.status === "ok" && !ac.isEmployee ? " The award covers employees only, so this is a comparison." : ""}</p>
+                                    </div>
+                                  );
+                                })()}
                                 <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-600">
                                   <span className="font-semibold text-slate-800">Suggested: {sg.grade ? `Coach Grade ${sg.grade}` : "no grade yet"}</span>
                                   {sg.reasons.length > 0 && <span className="text-slate-500"> · {sg.reasons.join("; ")}</span>}
