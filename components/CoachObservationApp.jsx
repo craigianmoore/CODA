@@ -913,6 +913,18 @@ const cetLevelRank = (key) => (CET_PRESENT_LEVELS.find(l => l.key === key) || {}
 // What a CET can present is set by "can present up to" (and approvals), which follows their coaching accreditation.
 // A FIFA Coach Educator Diploma (CED) is the top CET tier and only affects pay, never the course level they can present.
 const cetEffectivePresentLevel = (cet) => (cet && cet.presentLevel) || "";
+// NPPM 2026/27, "CET Recruiting Criteria": the accreditation a CET needs to present each course.
+// Outfield: MiniRoos / Foundation of Football need a C Diploma; C, B and A Diploma courses need an A Diploma.
+// Goalkeeping: Foundation of Goalkeeping needs a GK B Diploma; GK B and GK A courses need a GK A Diploma.
+function cetAccreditationCeiling(cet) {
+  const r = payAccreditationRank(cet && cet.level);
+  return r >= 3 ? "A" : r >= 1 ? "FoF" : "";
+}
+function cetGkCeiling(cet) {
+  const g = String((cet && cet.gkLevel) || "");
+  return /\ba\s+diploma/i.test(g) ? "GKA" : /\bb\s+diploma/i.test(g) ? "FoGK" : "";
+}
+const isGoalkeepingCourse = (t) => /goalkeep|\bfogk\b|\bgk\b/i.test(t || "");
 let CET_LEVELS = {};
 function setCetLevels(v) { CET_LEVELS = v || {}; }
 function cetLevelOf(name) { return CET_LEVELS[String(name || "").trim().toLowerCase()] || ""; }
@@ -5428,6 +5440,16 @@ function cetAwardCheck(cet, pay) {
   const ok = rate + 0.005 >= award;
   return { status: ok ? "ok" : isEmployee ? "employee" : "other", grade, source, award, rate, diff: round2(rate - award), casual: et === "Casual", isEmployee, et };
 }
+// The award minimum for a CET's grade, whether or not a rate has been entered. The award is the floor for any employee.
+function cetAwardTarget(cet, pay) {
+  const et = (pay && pay.employmentType) || "";
+  let grade = Number(pay && pay.confirmedGrade) || cetSuggestedGrade({ ...cet, pay }).grade;
+  let source = Number(pay && pay.confirmedGrade) ? "confirmed" : "suggested";
+  if (!grade) { grade = cetSuggestedGrade({ ...cet, pay: { ...(pay || {}), employmentType: "Permanent full-time" } }).grade; source = "indicative"; }
+  if (!grade) return null;
+  const casual = et === "Casual";
+  return { grade, source, casual, award: (casual ? AWARD_COACH_RATES.casual : AWARD_COACH_RATES.permanent)[grade] };
+}
 const PAY_CSV_COLUMNS = ["Name", "Member Federation", "Accreditation", "GK accreditation", "FIFA CED", "Employment type", "Years coaching", "Highest level coached", "Supervises coaches", "Hourly rate", "Course rate (per day)", "Award hourly minimum", "Award check", "Hours per week", "Suggested grade", "Confirmed grade", "Note"];
 function payRowsForCsv(educators, session) {
   return educators.filter(c => cetPayCanSee(session, c)).map(c => {
@@ -6435,6 +6457,9 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                               </div>
                           )}
                             <div className="flex gap-1 flex-wrap mt-1.5">
+                              {c.presentLevel && cetLevelRank(c.presentLevel) > cetLevelRank(cetAccreditationCeiling(c)) && (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-red-100 text-red-700" title="NPPM: Foundation of Football needs a C Diploma; C, B and A Diploma courses need an A Diploma">Above their accreditation: {cetLevelRank(c.presentLevel) > 1 ? "needs an A Diploma" : "needs a C Diploma"}</span>
+                              )}
                               {cetEffectivePresentLevel(c) && (() => {
                                 const okD = (iso) => ["ok", "soon"].includes(expiryStatus(iso));
                                 const miss = [!okD(c.wwccExpiry) && "WWCC", !okD(c.firstAidExpiry) && "First Aid"].filter(Boolean);
@@ -6586,7 +6611,14 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                                 <input value={editingPay.note || ""} onChange={e => setP("note", e.target.value)} placeholder="Note (optional)" className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
                                 {(() => {
                                   const ac = cetAwardCheck(c, editingPay);
-                                  if (!ac) return <p className="text-[11px] text-slate-400">Enter an hourly or course rate to check it against the award.</p>;
+                                  const tgt = cetAwardTarget(c, editingPay);
+                                  const useMin = tgt ? () => setEditingPay(prev => ({ ...prev, hourlyRate: String(tgt.award), courseRate: String(round2(tgt.award * COURSE_DAY_HOURS)) })) : null;
+                                  if (!ac) return tgt
+                                    ? <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 flex flex-wrap items-center gap-2">
+                                        <span>Award minimum for Coach Grade {tgt.grade}{tgt.source === "indicative" ? " (indicative)" : ""}: <b>${tgt.award.toFixed(2)}/hr</b>{tgt.casual ? " casual" : ""} (${(tgt.award * COURSE_DAY_HOURS).toFixed(2)} per {COURSE_DAY_HOURS}-hr day)</span>
+                                        <button type="button" onClick={useMin} className="text-xs font-semibold text-blue-700 hover:underline">Use award minimum</button>
+                                      </div>
+                                    : <p className="text-[11px] text-slate-400">Enter an hourly or course rate to check it against the award.</p>;
                                   if (ac.status === "nograde") return <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">Can't check against the award yet: set an accreditation (C Diploma or above) or a confirmed grade.</div>;
                                   const tone = ac.status === "ok" ? "bg-emerald-50 border-emerald-300 text-emerald-800" : ac.status === "employee" ? "bg-red-50 border-red-300 text-red-800" : "bg-amber-50 border-amber-300 text-amber-800";
                                   const gradeTxt = `Coach Grade ${ac.grade}${ac.source === "indicative" ? " (indicative, from accreditation)" : ac.source === "suggested" ? " (suggested)" : ""}`;
@@ -6596,8 +6628,9 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                                       <p className="font-semibold">
                                         {ac.status === "ok" ? `Meets the award: $${ac.rate.toFixed(2)}/hr is ${ac.diff > 0 ? `$${ac.diff.toFixed(2)} above` : "at"} the minimum`
                                           : ac.status === "employee" ? `Below the award by $${Math.abs(ac.diff).toFixed(2)}/hr: an employee must be paid at least the minimum`
-                                          : `Below the award by $${Math.abs(ac.diff).toFixed(2)}/hr${ac.et ? " (contractor, so the award doesn't bind)" : " (employment type not set)"}`}
+                                          : `Below the award by $${Math.abs(ac.diff).toFixed(2)}/hr${ac.et ? " (contractor: Football Australia's manual still points MFs to the award, and the Whole of Relationship Test can make them an employee)" : " (employment type not set)"}`}
                                       </p>
+                                      {ac.status !== "ok" && useMin && <button type="button" onClick={useMin} className="mt-1 text-xs font-semibold underline">Set to award minimum (${ac.award.toFixed(2)}/hr)</button>}
                                       <p className="text-[11px] mt-0.5">{gradeTxt}: award minimum {awardTxt}, rates from {AWARD_COACH_RATES.asAt}.{ac.status === "ok" && !ac.isEmployee ? " The award covers employees only, so this is a comparison." : ""}</p>
                                     </div>
                                   );
@@ -6605,7 +6638,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                                 <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-600">
                                   <span className="font-semibold text-slate-800">Suggested: {sg.grade ? `Coach Grade ${sg.grade}` : "no grade yet"}</span>
                                   {sg.reasons.length > 0 && <span className="text-slate-500"> · {sg.reasons.join("; ")}</span>}
-                                  <p className="text-[11px] text-slate-400 mt-1">Guidance from the Sporting Organisations Award 2020 only. You decide the confirmed grade; check borderline CETs with Fair Work or HR.</p>
+                                  <p className="text-[11px] text-slate-400 mt-1">The award is the pay rule (Football Australia's manual: Sporting Organisations Award 2020, Whole of Relationship Test, Fair Work Pay Calculator). You decide the confirmed grade; check borderline CETs with Fair Work or HR.</p>
                                 </div>
                               </div>
                             );
@@ -14220,11 +14253,23 @@ function NewObservation({ coaches, courses, educators, saveCoaches, saveEducator
 
             {(() => {
               if (sessionType !== "formal" || !selectedEducator) return null;
-              const need = requiredCetLevelFor(formalCourseName);
-              const has = cetLevelOf(selectedEducator.name);
-              if (!need || !has || cetLevelRank(has) >= cetLevelRank(need)) return null;
-              const needLabel = (CET_PRESENT_LEVELS.find(l => l.key === need) || {}).label;
-              return <p className="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2">⚠ {selectedEducator.name} is marked as able to present up to level {has}, but this is a {needLabel} course.</p>;
+              const msgs = [];
+              if (isGoalkeepingCourse(formalCourseName)) {
+                const gk = cetGkCeiling(selectedEducator);
+                const needGkA = /goalkeeping\s+[ab]\s+diploma/i.test(formalCourseName || "");
+                if (!gk) msgs.push(`${selectedEducator.name} has no goalkeeping diploma recorded. Goalkeeping courses must be run by a goalkeeping CET.`);
+                else if (needGkA && gk !== "GKA") msgs.push(`${selectedEducator.name} holds a GK B Diploma. Goalkeeping B and A Diploma courses need a GK A Diploma.`);
+              } else {
+                const need = requiredCetLevelFor(formalCourseName);
+                const has = cetLevelOf(selectedEducator.name);
+                if (need && has && cetLevelRank(has) < cetLevelRank(need)) {
+                  const needLabel = (CET_PRESENT_LEVELS.find(l => l.key === need) || {}).label;
+                  msgs.push(`${selectedEducator.name} is marked as able to present up to level ${has}, but this is a ${needLabel} course.`);
+                }
+                if (need && cetLevelRank(cetAccreditationCeiling(selectedEducator)) < 4) msgs.push(`${selectedEducator.name}'s accreditation${selectedEducator.level ? ` (${selectedEducator.level})` : ""} is below an A Diploma, which C, B and A Diploma courses need.`);
+              }
+              if (!msgs.length) return null;
+              return <div className="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2 space-y-1">{msgs.map((m, k) => <p key={k}>⚠ {m}</p>)}</div>;
             })()}
 
             <div>
