@@ -2381,6 +2381,24 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
   const [tabState, setTab] = useState(initialMemberFederation ? "newObs" : "dashboard");
   // Every tab opens at the top of the page, not wherever the previous tab was scrolled to.
   useEffect(() => { try { window.scrollTo({ top: 0, left: 0, behavior: "auto" }); } catch {} }, [tabState]);
+  // A refresh returns to the same tab and scroll position (per browser tab, forgotten when the tab is closed).
+  const CODA_RESTORE_TABS = ["dashboard", "newObs", "tasks", "logistics", "history", "cetAssessment", "rapa", "riskLibrary", "fifa"];
+  const savedNavRef = useRef(null);
+  if (savedNavRef.current === null) {
+    let t = "", y = 0;
+    try { if (typeof window !== "undefined") { t = sessionStorage.getItem("coda_tab") || ""; const sc = JSON.parse(sessionStorage.getItem("coda_scroll") || "null"); if (sc && sc.tab === t) y = Number(sc.y) || 0; } } catch {}
+    savedNavRef.current = { tab: CODA_RESTORE_TABS.includes(t) ? t : "", y, scrolled: false };
+  }
+  useEffect(() => { if (savedNavRef.current.tab) setTab(savedNavRef.current.tab); }, []);
+  useEffect(() => { try { if (tabState !== "report") sessionStorage.setItem("coda_tab", tabState); } catch {} }, [tabState]);
+  useEffect(() => {
+    let timer = null;
+    const onScroll = () => { clearTimeout(timer); timer = setTimeout(() => { try { if (savedNavRef.current.scrolled || !savedNavRef.current.tab) sessionStorage.setItem("coda_scroll", JSON.stringify({ tab: tabStateRef.current, y: Math.round(window.scrollY) })); } catch {} }, 150); };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => { clearTimeout(timer); window.removeEventListener("scroll", onScroll); };
+  }, []);
+  const tabStateRef = useRef(tabState);
+  tabStateRef.current = tabState;
   const [codaSession, setCodaSession] = useState(() => loadCodaSession());
   setActivityWho(codaSession);
   // Heartbeat while a signed-in tab is open and visible, about once a minute.
@@ -2524,6 +2542,13 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [reportId, setReportId] = useState(null);
+  useEffect(() => {
+    const nav = savedNavRef.current;
+    if (loading || nav.scrolled || !nav.tab || tabState !== nav.tab) return;
+    nav.scrolled = true;
+    const go = () => { try { window.scrollTo({ top: nav.y, left: 0, behavior: "auto" }); } catch {} };
+    setTimeout(go, 100); setTimeout(go, 700);
+  }, [loading, tabState]);
   const [historyCoachId, setHistoryCoachId] = useState(null);
   const [jumpTaskRef, setFocusTaskId] = useState(null);
   const [historyCetFilter, setHistoryCetFilter] = useState("");
