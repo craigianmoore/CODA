@@ -6506,13 +6506,15 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                               {c.presentLevel && cetLevelRank(c.presentLevel) > cetLevelRank(cetAccreditationCeiling(c)) && (
                                 <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-red-100 text-red-700" title="NPPM: Foundation of Football needs a C Diploma; C, B and A Diploma courses need an A Diploma">Above their accreditation: {cetLevelRank(c.presentLevel) > 1 ? "needs an A Diploma" : "needs a C Diploma"}</span>
                               )}
-                              {cetEffectivePresentLevel(c) && (() => {
+                              {(() => {
                                 const okD = (iso) => ["ok", "soon"].includes(expiryStatus(iso));
                                 const miss = [!okD(c.wwccExpiry) && "WWCC", !okD(c.firstAidExpiry) && "First Aid", !okD(c.cprExpiry) && "CPR"].filter(Boolean);
+                                const missTxt = miss.length > 1 ? miss.slice(0, -1).join(", ") + " and " + miss[miss.length - 1] : miss[0];
                                 const lvl = (CET_PRESENT_LEVELS.find(l => l.key === cetEffectivePresentLevel(c)) || {}).label;
-                                return miss.length === 0
+                                if (miss.length) return <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-red-100 text-red-700" title="A CET can only present once WWCC, First Aid and CPR are current">Not cleared: {missTxt} {miss.length === 1 ? "is" : "are"} missing or expired</span>;
+                                return lvl
                                   ? <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700" title="WWCC, First Aid and CPR are current">Cleared to present up to {lvl}</span>
-                                  : <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-red-100 text-red-700" title="A CET can only present once WWCC, First Aid and CPR are current">Not cleared: {miss.join(" and ")} {miss.length === 1 ? "is" : "are"} missing or expired</span>;
+                                  : <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600" title="WWCC, First Aid and CPR are current. Set what they can present under Edit">Compliance current: no presenting level set</span>;
                               })()}
                               <ExpiryChip label="WWCC" iso={c.wwccExpiry} />
                               <ExpiryChip label="First Aid" iso={c.firstAidExpiry} />
