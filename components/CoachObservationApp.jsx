@@ -910,13 +910,9 @@ const CET_PRESENT_LEVELS = [
   { key: "A", rank: 4, label: "A Diploma" },
 ];
 const cetLevelRank = (key) => (CET_PRESENT_LEVELS.find(l => l.key === key) || {}).rank || 0;
-// A FIFA Coach Educator Diploma (CED) holder is at the top CET level: they can present up to the highest
-// course level CODA tracks (A Diploma), whatever "can present up to" was set to.
-const cetEffectivePresentLevel = (cet) => {
-  const set = (cet && cet.presentLevel) || "";
-  const top = CET_PRESENT_LEVELS[CET_PRESENT_LEVELS.length - 1].key;
-  return cet && cet.fifaCed && cetLevelRank(top) > cetLevelRank(set) ? top : set;
-};
+// What a CET can present is set by "can present up to" (and approvals), which follows their coaching accreditation.
+// A FIFA Coach Educator Diploma (CED) is the top CET tier and only affects pay, never the course level they can present.
+const cetEffectivePresentLevel = (cet) => (cet && cet.presentLevel) || "";
 let CET_LEVELS = {};
 function setCetLevels(v) { CET_LEVELS = v || {}; }
 function cetLevelOf(name) { return CET_LEVELS[String(name || "").trim().toLowerCase()] || ""; }
@@ -5303,7 +5299,7 @@ const CET_APPROVAL_LEVELS = [
   { key: "C", label: "C Diploma", rank: 2, strict: true },
   { key: "B", label: "B Diploma", rank: 3, strict: true },
 ];
-const cetHasAQualification = (level, fifaCed) => !!fifaCed || /\b(a|pro)\s+(diploma|licen[cs]e)\b/i.test(level || "");
+const cetHasAQualification = (level) => /\b(a|pro)\s+(diploma|licen[cs]e)\b/i.test(level || "");
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const newTrainId = () => "ct" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function cetObservedAtLevel(cet, levelKey) {
@@ -5322,7 +5318,7 @@ function cetTrainingChecks(cet, levelKey) {
   if (lv.strict) {
     const obs = cetObservedAtLevel(cet, levelKey);
     checks.push(
-      { key: "qual", label: "A Diploma or above", ok: cetHasAQualification(cet.level, cet.fifaCed), detail: cet.fifaCed ? "FIFA Coach Educator Diploma" : (cet.level || "no level recorded") },
+      { key: "qual", label: "A Diploma or above", ok: cetHasAQualification(cet.level), detail: cet.level || "no level recorded" },
       { key: "fa", label: "Football Australia sign-off", ok: !!ap.fa, detail: ap.fa ? `${fmtGbDate(ap.fa.date)}${ap.fa.by ? " · recorded by " + ap.fa.by : ""}${ap.fa.note ? " · " + ap.fa.note : ""}` : "not recorded" },
       { key: "observed", label: `Observed a ${lv.label} course`, ok: obs.length > 0, detail: obs.length ? obs.map(o => `${o.courseNumber || o.courseTitle}${o.dateFrom ? " " + fmtGbDate(o.dateFrom) : ""}`).join(", ") : "no attended course recorded" },
       { key: "trained", label: "Training completed", ok: !!ap.trained, detail: ap.trained ? fmtGbDate(ap.trained.date) : "not recorded" },
@@ -6347,7 +6343,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
               <option value="">Goalkeeping diploma (none)</option>
               {GK_LEVEL_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
             </select>
-          <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={fifaCed} onChange={e => setFifaCed(e.target.checked)} /> FIFA Coach Educator Diploma (CED) <span className="text-xs text-slate-400">· top CET level</span></label>
+          <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={fifaCed} onChange={e => setFifaCed(e.target.checked)} /> FIFA Coach Educator Diploma (CED) <span className="text-xs text-slate-400">· top CET tier (pay only)</span></label>
           <div>
             <p className="text-xs font-medium text-slate-500 mb-1.5">Member Federation(s)</p>
             <div className="flex gap-1.5 flex-wrap">
@@ -6499,7 +6495,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                             <option value="">Goalkeeping diploma (none)</option>
                             {GK_LEVEL_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
                           </select>
-                          <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={editingFifaCed} onChange={e => setEditingFifaCed(e.target.checked)} /> FIFA Coach Educator Diploma (CED) <span className="text-xs text-slate-400">· top CET level: can present up to A Diploma, counts as the highest accreditation for pay</span></label>
+                          <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={editingFifaCed} onChange={e => setEditingFifaCed(e.target.checked)} /> FIFA Coach Educator Diploma (CED) <span className="text-xs text-slate-400">· top CET tier, counts as the highest level for pay. Courses they can present still follow their coaching accreditation</span></label>
                           <select value={editingPresentLevel} onChange={e => setEditingPresentLevel(e.target.value)}
                             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
                             <option value="">Highest course level they can present (not set)</option>
