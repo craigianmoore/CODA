@@ -5381,6 +5381,8 @@ function cetSuggestedGrade(cet) {
   const reasons = [];
   if (/contractor/i.test(pay.employmentType || "")) return { grade: null, reasons: ["Contractor: an award applies to employees only"] };
   if (!pay.employmentType) reasons.push("Employment type not set");
+  // A FIFA Coach Educator Diploma is the top CET tier, paid at the highest grade regardless of the other tests.
+  if (cet.fifaCed) return { grade: 4, reasons: ["FIFA Coach Educator Diploma: paid at the highest level"] };
   if (rank < 1) return { grade: null, reasons: [...reasons, cet.level ? `Accreditation "${cet.level}" is below C Diploma` : "No accreditation level recorded"] };
   let grade = 1;
   if (rank >= 2 && Number.isFinite(years) && years >= 2) grade = 2;
@@ -6495,7 +6497,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                             <option value="">Goalkeeping diploma (none)</option>
                             {GK_LEVEL_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
                           </select>
-                          <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={editingFifaCed} onChange={e => setEditingFifaCed(e.target.checked)} /> FIFA Coach Educator Diploma (CED) <span className="text-xs text-slate-400">· top CET tier, counts as the highest level for pay. Courses they can present still follow their coaching accreditation</span></label>
+                          <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={editingFifaCed} onChange={e => setEditingFifaCed(e.target.checked)} /> FIFA Coach Educator Diploma (CED) <span className="text-xs text-slate-400">· top CET tier: paid at Coach Grade 4. Courses they can present still follow their coaching accreditation</span></label>
                           <select value={editingPresentLevel} onChange={e => setEditingPresentLevel(e.target.value)}
                             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
                             <option value="">Highest course level they can present (not set)</option>
