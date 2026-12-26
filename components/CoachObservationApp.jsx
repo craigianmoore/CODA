@@ -910,6 +910,13 @@ const CET_PRESENT_LEVELS = [
   { key: "A", rank: 4, label: "A Diploma" },
 ];
 const cetLevelRank = (key) => (CET_PRESENT_LEVELS.find(l => l.key === key) || {}).rank || 0;
+// A FIFA Coach Educator Diploma (CED) holder is at the top CET level: they can present up to the highest
+// course level CODA tracks (A Diploma), whatever "can present up to" was set to.
+const cetEffectivePresentLevel = (cet) => {
+  const set = (cet && cet.presentLevel) || "";
+  const top = CET_PRESENT_LEVELS[CET_PRESENT_LEVELS.length - 1].key;
+  return cet && cet.fifaCed && cetLevelRank(top) > cetLevelRank(set) ? top : set;
+};
 let CET_LEVELS = {};
 function setCetLevels(v) { CET_LEVELS = v || {}; }
 function cetLevelOf(name) { return CET_LEVELS[String(name || "").trim().toLowerCase()] || ""; }
@@ -2436,7 +2443,8 @@ export default function CoachObservationApp({ initialMemberFederation } = {}) {
     const m = {};
     (educators || []).forEach(e => {
       const k = String(e.name || "").trim().toLowerCase();
-      if (k && cetLevelRank(e.presentLevel) > cetLevelRank(m[k])) m[k] = e.presentLevel;
+      const pl = cetEffectivePresentLevel(e);
+      if (k && cetLevelRank(pl) > cetLevelRank(m[k])) m[k] = pl;
     });
     return m;
   }, [educators]));
@@ -5295,7 +5303,7 @@ const CET_APPROVAL_LEVELS = [
   { key: "C", label: "C Diploma", rank: 2, strict: true },
   { key: "B", label: "B Diploma", rank: 3, strict: true },
 ];
-const cetHasAQualification = (level) => /\b(a|pro)\s+(diploma|licen[cs]e)\b/i.test(level || "");
+const cetHasAQualification = (level, fifaCed) => !!fifaCed || /\b(a|pro)\s+(diploma|licen[cs]e)\b/i.test(level || "");
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const newTrainId = () => "ct" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function cetObservedAtLevel(cet, levelKey) {
@@ -5314,7 +5322,7 @@ function cetTrainingChecks(cet, levelKey) {
   if (lv.strict) {
     const obs = cetObservedAtLevel(cet, levelKey);
     checks.push(
-      { key: "qual", label: "A Diploma or above", ok: cetHasAQualification(cet.level), detail: cet.level || "no level recorded" },
+      { key: "qual", label: "A Diploma or above", ok: cetHasAQualification(cet.level, cet.fifaCed), detail: cet.fifaCed ? "FIFA Coach Educator Diploma" : (cet.level || "no level recorded") },
       { key: "fa", label: "Football Australia sign-off", ok: !!ap.fa, detail: ap.fa ? `${fmtGbDate(ap.fa.date)}${ap.fa.by ? " · recorded by " + ap.fa.by : ""}${ap.fa.note ? " · " + ap.fa.note : ""}` : "not recorded" },
       { key: "observed", label: `Observed a ${lv.label} course`, ok: obs.length > 0, detail: obs.length ? obs.map(o => `${o.courseNumber || o.courseTitle}${o.dateFrom ? " " + fmtGbDate(o.dateFrom) : ""}`).join(", ") : "no attended course recorded" },
       { key: "trained", label: "Training completed", ok: !!ap.trained, detail: ap.trained ? fmtGbDate(ap.trained.date) : "not recorded" },
@@ -5372,7 +5380,7 @@ function payAccreditationRank(level) {
 // Returns { grade: 1-4 | null, reasons: [...] }. Each grade has to meet the one below it.
 function cetSuggestedGrade(cet) {
   const pay = cet.pay || {};
-  const rank = Math.max(payAccreditationRank(cet.level), payAccreditationRank(cet.gkLevel));
+  const rank = Math.max(payAccreditationRank(cet.level), payAccreditationRank(cet.gkLevel), cet.fifaCed ? 4 : 0);
   const years = Number(pay.yearsCoaching);
   const reasons = [];
   if (/contractor/i.test(pay.employmentType || "")) return { grade: null, reasons: ["Contractor: an award applies to employees only"] };
@@ -5422,7 +5430,7 @@ function cetAwardCheck(cet, pay) {
   const ok = rate + 0.005 >= award;
   return { status: ok ? "ok" : isEmployee ? "employee" : "other", grade, source, award, rate, diff: round2(rate - award), casual: et === "Casual", isEmployee, et };
 }
-const PAY_CSV_COLUMNS = ["Name", "Member Federation", "Accreditation", "GK accreditation", "Employment type", "Years coaching", "Highest level coached", "Supervises coaches", "Hourly rate", "Course rate (per day)", "Award hourly minimum", "Award check", "Hours per week", "Suggested grade", "Confirmed grade", "Note"];
+const PAY_CSV_COLUMNS = ["Name", "Member Federation", "Accreditation", "GK accreditation", "FIFA CED", "Employment type", "Years coaching", "Highest level coached", "Supervises coaches", "Hourly rate", "Course rate (per day)", "Award hourly minimum", "Award check", "Hours per week", "Suggested grade", "Confirmed grade", "Note"];
 function payRowsForCsv(educators, session) {
   return educators.filter(c => cetPayCanSee(session, c)).map(c => {
     const p = c.pay || {};
@@ -5433,6 +5441,7 @@ function payRowsForCsv(educators, session) {
       "Member Federation": (c.memberFederations || []).join("; "),
       "Accreditation": c.level || "",
       "GK accreditation": c.gkLevel || "",
+      "FIFA CED": c.fifaCed ? "Yes" : "",
       "Employment type": p.employmentType || "",
       "Years coaching": p.yearsCoaching === undefined ? "" : p.yearsCoaching,
       "Highest level coached": (PAY_LEVELS.find(l => l.key === p.highestLevel) || {}).label || "",
@@ -5724,6 +5733,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
   const [levelOption, setLevelOption] = useState("");
   const [level, setLevel] = useState("");
   const [gkLevel, setGkLevel] = useState("");
+  const [fifaCed, setFifaCed] = useState(false);
   const [cetMfSelection, setCetMfSelection] = useState([]);
   const [showUpload, setShowUpload] = useState(false);
   const [parsedRows, setParsedRows] = useState(null);
@@ -5818,6 +5828,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
   const [editingDetailsLevelOption, setEditingDetailsLevelOption] = useState("");
   const [editingDetailsLevel, setEditingDetailsLevel] = useState("");
   const [editingGkLevel, setEditingGkLevel] = useState("");
+  const [editingFifaCed, setEditingFifaCed] = useState(false);
   const [editingPresentLevel, setEditingPresentLevel] = useState("");
   const [editingWwccNumber, setEditingWwccNumber] = useState("");
   const [editingWwccExpiry, setEditingWwccExpiry] = useState("");
@@ -5838,6 +5849,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
     setEditingDetailsLevelOption(cet.level ? (COACH_LEVEL_OPTIONS.includes(cet.level) ? cet.level : "__other__") : "");
     setEditingDetailsLevel(cet.level && !COACH_LEVEL_OPTIONS.includes(cet.level) ? cet.level : "");
     setEditingGkLevel(cet.gkLevel || "");
+    setEditingFifaCed(!!cet.fifaCed);
     setEditingPresentLevel(cet.presentLevel || "");
     setEditingWwccNumber(cet.wwccNumber || "");
     setEditingWwccExpiry(cet.wwccExpiry || "");
@@ -5854,7 +5866,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
 
   function saveEditDetails() {
     const finalLevel = editingDetailsLevelOption === "__other__" ? editingDetailsLevel.trim() : editingDetailsLevelOption;
-    saveEducators(educators.map(c => c.id === editingDetailsId ? { ...c, club: editingDetailsClub.trim(), level: finalLevel, gkLevel: editingGkLevel, presentLevel: editingPresentLevel, wwccNumber: editingWwccNumber.trim(), wwccExpiry: editingWwccExpiry, firstAidExpiry: editingFirstAidExpiry, inactive: editingInactive, lastCourseDate: editingLastCourse, ...(cetPayCanSee(session, c) ? { pay: cleanPay(editingPay) } : {}) } : c));
+    saveEducators(educators.map(c => c.id === editingDetailsId ? { ...c, club: editingDetailsClub.trim(), level: finalLevel, gkLevel: editingGkLevel, fifaCed: editingFifaCed, presentLevel: editingPresentLevel, wwccNumber: editingWwccNumber.trim(), wwccExpiry: editingWwccExpiry, firstAidExpiry: editingFirstAidExpiry, inactive: editingInactive, lastCourseDate: editingLastCourse, ...(cetPayCanSee(session, c) ? { pay: cleanPay(editingPay) } : {}) } : c));
     setEditingDetailsId(null);
   }
 
@@ -6066,9 +6078,9 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
 
   function addCet() {
     if (!name.trim()) return;
-    const newCet = { id: uid(), name: tidyPersonName(name), club: tidyCourseText(org), level: level.trim(), ...(gkLevel ? { gkLevel } : {}), memberFederations: cetMfSelection };
+    const newCet = { id: uid(), name: tidyPersonName(name), club: tidyCourseText(org), level: level.trim(), ...(gkLevel ? { gkLevel } : {}), ...(fifaCed ? { fifaCed: true } : {}), memberFederations: cetMfSelection };
     saveEducators([...educators, newCet]);
-    setName(""); setOrg(""); setLevel(""); setLevelOption(""); setGkLevel(""); setCetMfSelection([]); setShowForm(false);
+    setName(""); setOrg(""); setLevel(""); setLevelOption(""); setGkLevel(""); setFifaCed(false); setCetMfSelection([]); setShowForm(false);
   }
 
   function matchKey(name, club) {
@@ -6335,6 +6347,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
               <option value="">Goalkeeping diploma (none)</option>
               {GK_LEVEL_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
             </select>
+          <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={fifaCed} onChange={e => setFifaCed(e.target.checked)} /> FIFA Coach Educator Diploma (CED) <span className="text-xs text-slate-400">· top CET level</span></label>
           <div>
             <p className="text-xs font-medium text-slate-500 mb-1.5">Member Federation(s)</p>
             <div className="flex gap-1.5 flex-wrap">
@@ -6414,7 +6427,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                             className="rounded border-slate-300 mt-1 shrink-0" />
                           <div className="flex-1">
                             <p className="font-semibold text-slate-900">{c.name} <span className="font-normal text-slate-500">{cetCountText(c.name).slice(c.name.trim().length)}</span> <CetLevelPill name={c.name} /></p>
-                            <p className="text-xs text-slate-500">{[c.club, c.level, c.gkLevel].filter(Boolean).join(" · ") || "No details"}</p>
+                            <p className="text-xs text-slate-500">{[c.club, c.level, c.gkLevel, c.fifaCed ? "FIFA CED" : ""].filter(Boolean).join(" · ") || "No details"}</p>
                             {(c.memberFederations || []).length > 0 && (
                               <div className="flex gap-1 flex-wrap mt-1.5">
                                 {c.memberFederations.map(key => {
@@ -6424,6 +6437,14 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                               </div>
                           )}
                             <div className="flex gap-1 flex-wrap mt-1.5">
+                              {cetEffectivePresentLevel(c) && (() => {
+                                const okD = (iso) => ["ok", "soon"].includes(expiryStatus(iso));
+                                const miss = [!okD(c.wwccExpiry) && "WWCC", !okD(c.firstAidExpiry) && "First Aid"].filter(Boolean);
+                                const lvl = (CET_PRESENT_LEVELS.find(l => l.key === cetEffectivePresentLevel(c)) || {}).label;
+                                return miss.length === 0
+                                  ? <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700" title="WWCC and First Aid are current">Cleared to present up to {lvl}</span>
+                                  : <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-red-100 text-red-700" title="A CET can only present once WWCC and First Aid are current">Not cleared: {miss.join(" and ")} {miss.length === 1 ? "is" : "are"} missing or expired</span>;
+                              })()}
                               <ExpiryChip label="WWCC" iso={c.wwccExpiry} />
                               <ExpiryChip label="First Aid" iso={c.firstAidExpiry} />
                               <CetActivityChip cet={c} observations={observations} />
@@ -6478,6 +6499,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                             <option value="">Goalkeeping diploma (none)</option>
                             {GK_LEVEL_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
                           </select>
+                          <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={editingFifaCed} onChange={e => setEditingFifaCed(e.target.checked)} /> FIFA Coach Educator Diploma (CED) <span className="text-xs text-slate-400">· top CET level: can present up to A Diploma, counts as the highest accreditation for pay</span></label>
                           <select value={editingPresentLevel} onChange={e => setEditingPresentLevel(e.target.value)}
                             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
                             <option value="">Highest course level they can present (not set)</option>
