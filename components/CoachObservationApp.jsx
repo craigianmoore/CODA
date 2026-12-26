@@ -1259,6 +1259,10 @@ const COACH_LEVEL_OPTIONS = [
   "UEFA Pro Licence",
 ];
 
+// Goalkeeping diplomas are held alongside the outfield accreditation (a CET can have both), so they
+// live in their own field (`gkLevel`) rather than replacing `level`.
+const GK_LEVEL_OPTIONS = ["AFC/FA GK C Diploma", "AFC/FA GK B Diploma", "AFC/FA GK A Diploma"];
+
 const AFC_LEVEL_OPTIONS = COACH_LEVEL_OPTIONS.filter(o => !/^UEFA/i.test(o));
 const UEFA_LEVEL_OPTIONS = COACH_LEVEL_OPTIONS.filter(o => /^UEFA/i.test(o));
 
@@ -5367,7 +5371,7 @@ function payAccreditationRank(level) {
 // Returns { grade: 1-4 | null, reasons: [...] }. Each grade has to meet the one below it.
 function cetSuggestedGrade(cet) {
   const pay = cet.pay || {};
-  const rank = payAccreditationRank(cet.level);
+  const rank = Math.max(payAccreditationRank(cet.level), payAccreditationRank(cet.gkLevel));
   const years = Number(pay.yearsCoaching);
   const reasons = [];
   if (/contractor/i.test(pay.employmentType || "")) return { grade: null, reasons: ["Contractor: an award applies to employees only"] };
@@ -5386,7 +5390,7 @@ function cetSuggestedGrade(cet) {
   }
   return { grade, reasons };
 }
-const PAY_CSV_COLUMNS = ["Name", "Member Federation", "Accreditation", "Employment type", "Years coaching", "Highest level coached", "Supervises coaches", "Hourly rate", "Hours per week", "Suggested grade", "Confirmed grade", "Note"];
+const PAY_CSV_COLUMNS = ["Name", "Member Federation", "Accreditation", "GK accreditation", "Employment type", "Years coaching", "Highest level coached", "Supervises coaches", "Hourly rate", "Hours per week", "Suggested grade", "Confirmed grade", "Note"];
 function payRowsForCsv(educators, session) {
   return educators.filter(c => cetPayCanSee(session, c)).map(c => {
     const p = c.pay || {};
@@ -5395,6 +5399,7 @@ function payRowsForCsv(educators, session) {
       "Name": c.name || "",
       "Member Federation": (c.memberFederations || []).join("; "),
       "Accreditation": c.level || "",
+      "GK accreditation": c.gkLevel || "",
       "Employment type": p.employmentType || "",
       "Years coaching": p.yearsCoaching === undefined ? "" : p.yearsCoaching,
       "Highest level coached": (PAY_LEVELS.find(l => l.key === p.highestLevel) || {}).label || "",
@@ -5663,6 +5668,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
   const [org, setOrg] = useState("");
   const [levelOption, setLevelOption] = useState("");
   const [level, setLevel] = useState("");
+  const [gkLevel, setGkLevel] = useState("");
   const [cetMfSelection, setCetMfSelection] = useState([]);
   const [showUpload, setShowUpload] = useState(false);
   const [parsedRows, setParsedRows] = useState(null);
@@ -5756,6 +5762,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
   const [editingDetailsClub, setEditingDetailsClub] = useState("");
   const [editingDetailsLevelOption, setEditingDetailsLevelOption] = useState("");
   const [editingDetailsLevel, setEditingDetailsLevel] = useState("");
+  const [editingGkLevel, setEditingGkLevel] = useState("");
   const [editingPresentLevel, setEditingPresentLevel] = useState("");
   const [editingWwccNumber, setEditingWwccNumber] = useState("");
   const [editingWwccExpiry, setEditingWwccExpiry] = useState("");
@@ -5775,6 +5782,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
     setEditingDetailsClub(cet.club || "");
     setEditingDetailsLevelOption(cet.level ? (COACH_LEVEL_OPTIONS.includes(cet.level) ? cet.level : "__other__") : "");
     setEditingDetailsLevel(cet.level && !COACH_LEVEL_OPTIONS.includes(cet.level) ? cet.level : "");
+    setEditingGkLevel(cet.gkLevel || "");
     setEditingPresentLevel(cet.presentLevel || "");
     setEditingWwccNumber(cet.wwccNumber || "");
     setEditingWwccExpiry(cet.wwccExpiry || "");
@@ -5791,7 +5799,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
 
   function saveEditDetails() {
     const finalLevel = editingDetailsLevelOption === "__other__" ? editingDetailsLevel.trim() : editingDetailsLevelOption;
-    saveEducators(educators.map(c => c.id === editingDetailsId ? { ...c, club: editingDetailsClub.trim(), level: finalLevel, presentLevel: editingPresentLevel, wwccNumber: editingWwccNumber.trim(), wwccExpiry: editingWwccExpiry, firstAidExpiry: editingFirstAidExpiry, inactive: editingInactive, lastCourseDate: editingLastCourse, ...(cetPayCanSee(session, c) ? { pay: cleanPay(editingPay) } : {}) } : c));
+    saveEducators(educators.map(c => c.id === editingDetailsId ? { ...c, club: editingDetailsClub.trim(), level: finalLevel, gkLevel: editingGkLevel, presentLevel: editingPresentLevel, wwccNumber: editingWwccNumber.trim(), wwccExpiry: editingWwccExpiry, firstAidExpiry: editingFirstAidExpiry, inactive: editingInactive, lastCourseDate: editingLastCourse, ...(cetPayCanSee(session, c) ? { pay: cleanPay(editingPay) } : {}) } : c));
     setEditingDetailsId(null);
   }
 
@@ -6001,9 +6009,9 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
 
   function addCet() {
     if (!name.trim()) return;
-    const newCet = { id: uid(), name: tidyPersonName(name), club: tidyCourseText(org), level: level.trim(), memberFederations: cetMfSelection };
+    const newCet = { id: uid(), name: tidyPersonName(name), club: tidyCourseText(org), level: level.trim(), ...(gkLevel ? { gkLevel } : {}), memberFederations: cetMfSelection };
     saveEducators([...educators, newCet]);
-    setName(""); setOrg(""); setLevel(""); setLevelOption(""); setCetMfSelection([]); setShowForm(false);
+    setName(""); setOrg(""); setLevel(""); setLevelOption(""); setGkLevel(""); setCetMfSelection([]); setShowForm(false);
   }
 
   function matchKey(name, club) {
@@ -6266,6 +6274,10 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
           {levelOption === "__other__" && (
             <input value={level} onChange={e => setLevel(e.target.value)} placeholder="Custom coaching level" className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
           )}
+          <select value={gkLevel} onChange={e => setGkLevel(e.target.value)} className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
+              <option value="">Goalkeeping diploma (none)</option>
+              {GK_LEVEL_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
+            </select>
           <div>
             <p className="text-xs font-medium text-slate-500 mb-1.5">Member Federation(s)</p>
             <div className="flex gap-1.5 flex-wrap">
@@ -6345,7 +6357,7 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                             className="rounded border-slate-300 mt-1 shrink-0" />
                           <div className="flex-1">
                             <p className="font-semibold text-slate-900">{c.name} <span className="font-normal text-slate-500">{cetCountText(c.name).slice(c.name.trim().length)}</span> <CetLevelPill name={c.name} /></p>
-                            <p className="text-xs text-slate-500">{[c.club, c.level].filter(Boolean).join(" · ") || "No details"}</p>
+                            <p className="text-xs text-slate-500">{[c.club, c.level, c.gkLevel].filter(Boolean).join(" · ") || "No details"}</p>
                             {(c.memberFederations || []).length > 0 && (
                               <div className="flex gap-1 flex-wrap mt-1.5">
                                 {c.memberFederations.map(key => {
@@ -6404,6 +6416,11 @@ function CetTab({ educators, saveEducators, observations, adminSettings, adminLo
                             <input value={editingDetailsLevel} onChange={e => setEditingDetailsLevel(e.target.value)} placeholder="Custom accreditation level"
                               className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
                           )}
+                          <select value={editingGkLevel} onChange={e => setEditingGkLevel(e.target.value)}
+                            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
+                            <option value="">Goalkeeping diploma (none)</option>
+                            {GK_LEVEL_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
+                          </select>
                           <select value={editingPresentLevel} onChange={e => setEditingPresentLevel(e.target.value)}
                             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
                             <option value="">Highest course level they can present (not set)</option>
